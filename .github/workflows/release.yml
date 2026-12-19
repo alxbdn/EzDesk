@@ -15,7 +15,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Tests
         shell: powershell
@@ -46,7 +46,7 @@ jobs:
           if ($vi.FileDescription -ne 'EzDesk' -or $vi.ProductName -ne 'EzDesk') { throw "exe has no version info: '$($vi.FileDescription)' / '$($vi.ProductName)'" }
           Get-Content dist\EzDesk.zip.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: EzDesk
           path: dist/EzDesk.zip
