@@ -40,7 +40,7 @@ use std::path::PathBuf;
 use system::Settings;
 use tray::Tray;
 use win::{pcw, wide};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_RBUTTON, VK_TAB};
@@ -64,7 +64,6 @@ struct WinHost {
     tray: Tray,
     settings: Settings,
     badge: Option<badge::Badge>,
-    badge_busy: bool,
     coach: Option<coach::Coach>,
 }
 
@@ -86,18 +85,16 @@ impl WinHost {
     }
 
     fn badge_tick(&mut self) {
-        let now = win::now();
         let Some(b) = self.badge.as_mut() else { return };
-        let busy = b.busy(now);
-        if let Some(icon) = b.frame(now) {
+        let (icon, keep_ticking) = b.step(win::now());
+        if let Some(icon) = icon {
             self.tray.set_drawn(icon);
         }
-        if busy && !self.badge_busy {
+        if keep_ticking {
             self.timer(T_BADGE, badge::BUSY_MS);
-        } else if !busy && self.badge_busy {
+        } else {
             self.stop(T_BADGE);
         }
-        self.badge_busy = busy;
     }
 
     fn coach_tick(&mut self) {
@@ -122,6 +119,9 @@ impl Host for WinHost {
         let id = match timer {
             Timer::Tray => T_TRAY,
             Timer::Offer => T_OFFER,
+            Timer::Welcome => T_WELCOME,
+            Timer::CheckTray => T_CHECK_TRAY,
+            Timer::Warm => T_WARM,
         };
         self.timer(id, ms);
     }
@@ -129,6 +129,9 @@ impl Host for WinHost {
         let id = match timer {
             Timer::Tray => T_TRAY,
             Timer::Offer => T_OFFER,
+            Timer::Welcome => T_WELCOME,
+            Timer::CheckTray => T_CHECK_TRAY,
+            Timer::Warm => T_WARM,
         };
         self.stop(id);
     }
@@ -153,11 +156,14 @@ impl Host for WinHost {
     fn taskbar_all_desktops(&self) -> bool {
         system::taskbar_all_desktops()
     }
-    fn tray_icon_shown(&self) -> Option<bool> {
-        system::tray_icon_shown(self.hwnd, tray::ID, self.build)
+    fn tray_icon_status(&self) -> system::TrayIconStatus {
+        system::tray_icon_status(self.hwnd, tray::ID, self.build)
     }
-    fn tray_icon_key(&self) -> Option<String> {
-        system::tray_icon_key(tray::ID)
+    fn first_run(&mut self) -> bool {
+        system::first_run()
+    }
+    fn remove_startup_shortcuts(&mut self) -> bool {
+        system::remove_startup_shortcuts()
     }
     fn startup_on(&self) -> bool {
         system::startup_on()
@@ -173,9 +179,6 @@ impl Host for WinHost {
     }
     fn open_url(&mut self, url: &str) {
         system::open(url);
-    }
-    fn open_tray_icon_settings(&mut self) {
-        system::open_tray_icon_settings(self.build);
     }
     fn start_coach(&mut self, spot: coach::Spot) -> bool {
         self.coach = coach::Coach::new(spot, win::scale() as f32);
@@ -215,27 +218,17 @@ fn with<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 
 impl App {
     fn press(&mut self, x: i32, y: i32) {
-        if !self.ctrl.hold_enabled() || !self.ctrl.desk().can_carry() || self.hold.active() {
-            return;
-        }
-        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
-        if root.is_invalid() || !win::is_real_window(root) || hit_test(root, x, y) != 2 {
-            return;
-        }
-        if self.hold.press(win::id(root), x, y, win::now()) {
+        if self.hold.press(self.ctrl.hold_enabled(), x, y, win::now(), self.ctrl.desk()) {
             self.host.timer(T_HOLD, 15);
         }
     }
 
     fn move_size(&mut self, start: bool, h: isize) {
         if start {
-            let w = win::hwnd(h);
             let (x, y) = win::cursor();
-            if !self.ctrl.hold_enabled() || !self.ctrl.desk().can_carry() || !matches!(hit_test(w, x, y), 1 | 2) {
-                return;
+            if self.hold.drag_start(self.ctrl.hold_enabled(), h, x, y, win::now(), self.ctrl.desk()) {
+                self.host.timer(T_HOLD, 15);
             }
-            self.hold.drag_start(h, x, y, win::now(), self.ctrl.desk());
-            self.host.timer(T_HOLD, 15);
         } else if let Some((hwnd, carried)) = self.hold.drag_end(h) {
             unsafe {
                 let _ = PostMessageW(self.host.hwnd, WM_DROP, WPARAM(carried as usize), LPARAM(hwnd));
@@ -247,18 +240,13 @@ impl App {
         let (x, _) = win::cursor();
         let button = if self.swapped { VK_RBUTTON } else { VK_LBUTTON };
         let down = unsafe { GetAsyncKeyState(button.0 as i32) } < 0;
-        if !self.hold.tick(x, win::now(), down, win::work_area_at, self.ctrl.desk()) {
+        if !self.hold.tick(x, win::now(), down, self.ctrl.desk()) {
             self.host.stop(T_HOLD);
         }
     }
 
     fn drop_window(&mut self, h: isize, carried: bool) {
-        self.ctrl.desk().drop_here(h, carried);
-        if carried {
-            unsafe {
-                let _ = SetForegroundWindow(win::hwnd(h));
-            }
-        }
+        self.hold.finish_drop(h, carried, self.ctrl.desk());
     }
 
     fn shut_down(&mut self) {
@@ -270,16 +258,6 @@ impl App {
     }
 }
 
-/// WM_NCHITTEST at (x, y): 2 = title bar (HTCAPTION), 1 = client area. 0 if it doesn't answer.
-fn hit_test(h: HWND, x: i32, y: i32) -> usize {
-    let mut r = 0usize;
-    let l = ((y as u32 & 0xFFFF) << 16) | (x as u32 & 0xFFFF);
-    unsafe {
-        SendMessageTimeoutW(h, WM_NCHITTEST, WPARAM(0), LPARAM(l as i32 as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, Some(&mut r));
-    }
-    r
-}
-
 unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_TIMER => {
@@ -288,18 +266,9 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 T_TRAY => a.ctrl.update_tray(&mut a.host),
                 T_HOLD => a.hold_tick(),
                 T_BADGE => a.host.badge_tick(),
-                T_OFFER => {
-                    a.host.stop(T_OFFER);
-                    a.ctrl.offer_taskbar_all_desktops(&mut a.host);
-                }
-                T_CHECK_TRAY => {
-                    a.host.stop(T_CHECK_TRAY);
-                    a.ctrl.check_tray_icon(&mut a.host);
-                }
-                T_WELCOME => {
-                    a.host.stop(T_WELCOME);
-                    a.ctrl.welcome(&mut a.host);
-                }
+                T_OFFER => a.ctrl.offer_taskbar_all_desktops(&mut a.host),
+                T_CHECK_TRAY => a.ctrl.check_tray_icon(&mut a.host),
+                T_WELCOME => a.ctrl.welcome(&mut a.host),
                 T_WARM => {
                     a.host.stop(T_WARM);
                     a.hold.warm();
@@ -311,7 +280,9 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         tray::WM_TRAY => {
             match lp.0 as u32 & 0xFFFF {
-                WM_LBUTTONUP => win::press(&[VK_LWIN, VK_TAB]),
+                WM_LBUTTONUP => {
+                    with(|a| a.ctrl.tray_click(&mut a.host));
+                }
                 WM_CONTEXTMENU => {
                     with(|a| {
                         let entries = a.ctrl.menu_entries(&a.host);
@@ -460,15 +431,11 @@ fn main() {
 
     let packaged = system::is_packaged();
     let admin = system::is_admin();
-    if !packaged && !admin && (system::remove_startup_shortcuts() || system::startup_on()) {
-        system::set_startup(true);
-    }
-
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
     let scale = win::scale();
-    let host = WinHost { hwnd, build, tray, settings: Settings::new(), badge: badge::Badge::new(), badge_busy: false, coach: None };
+    let host = WinHost { hwnd, build, tray, settings: Settings::new(), badge: badge::Badge::new(), coach: None };
     let ctrl = AppController::new(desk, Env { build, packaged, admin }, win::id(hwnd), MSG_DESKTOP_CHANGED, &host);
-    let app = App {
+    let mut app = App {
         ctrl,
         host,
         hold: HoldSession::new(Dwm::new(build >= 22000), Bumps::new(scale), scale),
@@ -477,13 +444,7 @@ fn main() {
         taskbar_created,
     };
 
-    if !started_at_login && system::first_run() {
-        app.host.timer(T_WELCOME, 3000);
-    } else {
-        app.host.timer(T_CHECK_TRAY, 8000);
-    }
-    app.host.timer(T_TRAY, 100);
-    app.host.timer(T_WARM, 5000);
+    app.ctrl.start(started_at_login, &mut app.host);
     APP.with(|a| *a.borrow_mut() = Some(app));
     hooks::start(hwnd, swapped);
     win::log("ready");

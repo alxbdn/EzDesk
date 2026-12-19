@@ -8,7 +8,7 @@ flowchart LR
   hooks -- "WM_PRESS / WM_WHEEL /<br/>WM_MOVESIZE" --> main["main.rs<br/>WinHost &amp; message loop"]
   main --> ctrl["controller.rs<br/>AppController&lt;Adapter&gt;"]
   ctrl -. "Host seam" .-> main
-  main --> session["hold.rs<br/>HoldSession (HoldGesture +<br/>HeldWindow + EdgeState)"]
+  main --> session["hold.rs<br/>HoldSession (HeldWindow +<br/>EdgeState + qualification)"]
   session -. "WinOps / BumpSurface" .-> bumps["bumps.rs · held.rs<br/>D2D edge drops &amp; DWM border"]
   main --> menu["menu.rs<br/>self-contained D2D popup"]
   main --> coach["coach.rs<br/>CoachCore + SettingsUi seam"]
@@ -26,16 +26,16 @@ flowchart LR
 
 Core logic sits in deep modules behind narrow seams so `cargo test` exercises policies, gestures, menus, bootstrap fallback, and Settings coaching headlessly without touching real desktops or windows:
 
-- `controller.rs`: `AppController<A: Adapter>` owns desktop-connection backoff, Explorer restart recovery, taskbar scroll debouncing (including keeping Task View open), welcome/anti-nag notifications, and tray menu commands behind the `Host` seam.
-- `hold.rs`: `HoldSession<O: WinOps, B: BumpSurface>` unifies `HoldGesture`, `HeldWindow`, `EdgeState`, and `BumpSurface` into one end-to-end hold-and-carry lifecycle, drawing drops before desktop switches and releasing/unpinning cleanly on drop and shutdown.
-- `held.rs`: `HeldWindow<O: WinOps>` pulses the held window's Windows 11 DWM border (`DWMWA_BORDER_COLOR`) via the `Dwm` adapter and restores it automatically on `release()` and `Drop`.
+- `controller.rs`: `AppController<A: Adapter>` owns startup scheduling/migration (`start`), desktop-connection backoff, Explorer restart recovery, taskbar scroll debouncing (including keeping Task View open), welcome/anti-nag notifications, and tray commands behind the `Host` seam.
+- `hold.rs`: `HoldSession<O: WinOps, B: BumpSurface>` owns the full hold-and-carry lifecycle — window qualification, gesture timing, `HeldWindow` border lighting, `EdgeState` proximity/drops, desktop switches, and drop-focus restoration — behind `WinOps` and `BumpSurface`.
+- `held.rs`: `HeldWindow<O: WinOps>` pulses the held window's Windows 11 DWM border (`DWMWA_BORDER_COLOR`) via the `Dwm` adapter (which also implements title-bar/drag qualification, work-area lookup, and focus) and restores it automatically on `release()` and `Drop`.
 - `bumps.rs`: separates pure edge proximity, availability, bounce, hit-test, and destination-tile logic (`EdgeState` / `EdgeDraw`) from the Direct2D layered renderer (`Bumps`, implementing `BumpSurface`).
-- `desktops.rs`: `Desktops<A: Adapter>` owns adapter selection (`select`/`bootstrap`), child-process `--probe` dispatch, shared `Ctrl+Win` animated slides, and desktop/window operations over `NativeAdapter` (`native.rs`, `vendor/winvd` on Windows 11 24H2+) and `VdaAdapter` (`vda.rs`, DLLs on older Windows).
+- `desktops.rs`: `Desktops<A: Adapter>` owns adapter selection (`bootstrap`), child-process `--probe` dispatch, shared `Ctrl+Win` animated slides, and desktop/window operations over `NativeAdapter` (`native.rs`, `vendor/winvd` on Windows 11 24H2+) and `VdaAdapter` (`vda.rs`, DLLs on older Windows).
 - `menu.rs`: self-contained dark zinc Direct2D popup menu (`Menu`) owning its Win32 window class, `menu_proc`, in-process keyboard/mouse `Interaction` state machine, and `WM_MENU_SELECT` notification to the owner window.
-- `coach.rs`: `CoachCore<U: SettingsUi>` drives Windows 11 Settings discovery, expander walking, focus-loss hiding, and completion fade behind the `SettingsUi` seam (`WinSettingsUi` uses COM UI Automation, Registry, and Direct2D).
-- `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D rolling numeric badge (`Badge`).
+- `coach.rs`: `CoachCore<U: SettingsUi>` drives Windows 11 Settings discovery, expander walking, focus-loss hiding, and completion fade behind the `SettingsUi` seam (`WinSettingsUi` uses COM UI Automation, Registry, and `Layered`).
+- `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D rolling numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`).
 - `hooks.rs`: dedicated `WH_MOUSE_LL` thread (taskbar wheel outside `TrayNotifyWnd` + non-blocking primary button press) plus `SetWinEventHook` for `EVENT_SYSTEM_MOVESIZESTART`/`END`. Never installs a keyboard hook.
-- `layered.rs`, `glow.rs`, `ui.rs`, `system.rs`, `win.rs`: shared Direct2D/DIB helpers (`Layered` with `Drop` cleanup, `glow` palette, dark zinc theme), INI settings, startup/MSIX/admin helpers, and Win32 utilities.
+- `layered.rs`, `glow.rs`, `ui.rs`, `system.rs`, `win.rs`: offscreen Direct2D premultiplied `Surface` and encapsulated `Layered` window (`draw`, `resize`, `present`, `hide`, `Drop`), `glow` palette, dark zinc theme + shared stroke helpers, INI settings, single-pass `tray_icon_status`, startup/MSIX/admin helpers, and Win32 utilities.
 - `build.rs`: embeds `brand/ezdesk.ico` and version metadata into `EzDesk.exe` via `rc.exe` and `Cargo.toml`'s version.
 
 ## Data flow
@@ -57,6 +57,6 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 
 | Layer | Where | Run with |
 |-------|-------|----------|
-| Rust unit tests (`controller`, `hold`, `desktops`, `held`, `glow`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`) | `#[cfg(test)]` modules next to the code | `cargo test` |
+| Rust unit tests (`controller`, `hold`, `desktops`, `held`, `glow`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`) | `#[cfg(test)]` modules next to the code | `cargo test` |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
 | Packaging verification | `.github/workflows/release.yml` (release build, zip contents, `/` separators, EXE version info, MSIX manifest) | Run in GitHub Actions |

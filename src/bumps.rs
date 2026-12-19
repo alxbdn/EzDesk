@@ -12,14 +12,12 @@
 //!
 //! Drawn with Direct2D into two layered windows that clicks go through.
 
-use crate::layered::Layered;
+use crate::layered::{DrawCtx, Layered};
 use crate::ui::{self, R};
-use windows::core::Interface;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 const QMAX: f32 = 1.4; // closeness plus the bounce's swell
 const REACH: f64 = 200.0; // from how far it starts to grow
@@ -30,14 +28,6 @@ const WIN_W: f64 = 64.0;
 const WIN_H: f64 = 520.0;
 const HAZE: f32 = 9.0; // how far the haze reaches past the drop
 const POINTS: f32 = 2.4; // how sharply the ends run out (higher: longer, thinner points)
-
-struct Gfx {
-    d2d: ID2D1Factory,
-    rt: ID2D1DCRenderTarget,
-    stops: ID2D1GradientStopCollection,
-    round: Option<ID2D1StrokeStyle>,
-    digits: Option<IDWriteTextFormat>,
-}
 
 /// Pure per-edge draw parameters computed by [`EdgeState`] and rendered by [`BumpSurface`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -136,7 +126,8 @@ pub struct Bumps {
     s: f64,
     w: usize,
     h: usize,
-    gfx: Option<Gfx>,
+    digits: Option<IDWriteTextFormat>,
+    digits_init: bool,
 }
 
 fn spring(t: f64) -> f64 {
@@ -227,80 +218,57 @@ fn tile_in(q: f32) -> f32 {
 impl Bumps {
     pub fn new(scale: f64) -> Self {
         let (w, h) = ((WIN_W * scale).round() as usize, (WIN_H * scale).round() as usize);
-        Bumps { win: [Layered::new(w, h), Layered::new(w, h)], s: scale, w, h, gfx: None }
+        Bumps { win: [Layered::new(w, h), Layered::new(w, h)], s: scale, w, h, digits: None, digits_init: false }
     }
 
     /// Sets up the drawing ahead of time, so the first frame is quick.
     pub fn warm(&mut self) {
-        if self.gfx.is_some() {
-            return;
+        for w in &mut self.win {
+            w.warm();
         }
-        unsafe {
-            let Ok(d2d) = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) else { return };
-            let props = D2D1_RENDER_TARGET_PROPERTIES {
-                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                dpiX: 96.0,
-                dpiY: 96.0,
-                ..Default::default()
-            };
-            let Ok(rt) = d2d.CreateDCRenderTarget(&props) else { return };
-            let Some(stops) = rt.cast::<ID2D1RenderTarget>().ok().and_then(|b| ui::glow_stops(&b)) else { return };
-            let caps = D2D1_STROKE_STYLE_PROPERTIES {
-                startCap: D2D1_CAP_STYLE_ROUND,
-                endCap: D2D1_CAP_STYLE_ROUND,
-                lineJoin: D2D1_LINE_JOIN_ROUND,
-                ..Default::default()
-            };
-            let round = d2d.CreateStrokeStyle(&caps, None).ok();
-            let digits = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)
+        if !self.digits_init {
+            self.digits_init = true;
+            self.digits = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }
                 .ok()
                 .and_then(|dw| ui::text_format(&dw, (13.0 * self.s) as f32, DWRITE_FONT_WEIGHT_SEMI_BOLD))
-                .inspect(|f| {
+                .inspect(|f| unsafe {
                     let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 });
-            self.gfx = Some(Gfx { d2d, rt, stops, round, digits });
         }
     }
 
     /// One drop into its window. q: closeness 0 → 1; swell: the bounce; charge: the white, 0 → 1;
     /// label: the desktop that way (None: "+").
-    fn draw(&self, i: usize, side: i32, q: f32, swell: f32, charge: f32, label: Option<i32>) {
-        let Some(g) = self.gfx.as_ref() else { return };
+    fn draw(&mut self, i: usize, side: i32, q: f32, swell: f32, charge: f32, label: Option<i32>) {
+        if !self.digits_init {
+            self.warm();
+        }
         let (s, w, h) = (self.s as f32, self.w as f32, self.h as f32);
         let (edge, sd, yc) = (if side > 0 { w } else { 0.0 }, side as f32, h / 2.0);
         let qq = (q + 0.5 * swell).clamp(0.0, QMAX);
         let (half, thick) = drop_size(qq);
         let (half, thick) = (half * s, thick * s);
-        let round = g.round.as_ref();
-        unsafe {
-            let rt = &g.rt;
-            if rt.BindDC(self.win[i].dc(), &RECT { left: 0, top: 0, right: self.w as i32, bottom: self.h as i32 }).is_err() {
-                return;
-            }
-            rt.BeginDraw();
-            rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
-            let Ok(base) = rt.cast::<ID2D1RenderTarget>() else {
-                let _ = rt.EndDraw(None, None);
-                return;
-            };
+        let digits = self.digits.clone();
+        self.win[i].draw(|g: &DrawCtx<'_>| unsafe {
+            let rt = g.rt;
+            let base = g.base;
             // the drop: the light flowing up it, in a haze of larger, fainter drops
-            if let Some(light) = ui::flow_brush(&base, &g.stops, edge, yc + 2.0 * half, 0.0, -4.0 * half) {
+            if let Some(light) = ui::flow_brush(base, g.stops, edge, yc + 2.0 * half, 0.0, -4.0 * half) {
                 for j in (0..=6).rev() {
                     let f = 1.0 - j as f32 / 7.0;
                     light.SetOpacity(if j == 0 { 1.0 } else { 0.22 * f * f });
-                    if let Some(shape) = outline(&g.d2d, edge, sd, yc, half, thick, j as f32 / 6.0 * HAZE * s) {
+                    if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 6.0 * HAZE * s) {
                         rt.FillGeometry(&shape, &light, None);
                     }
                 }
             }
             // the charge: a soft white glow spreading from the middle out, in the drop's own shape
             if charge > 0.0 {
-                if let Some(white) = charge_brush(&base, yc, half, charge.min(1.0)) {
+                if let Some(white) = charge_brush(base, yc, half, charge.min(1.0)) {
                     for j in (0..=4).rev() {
                         let f = 1.0 - j as f32 / 5.0;
                         white.SetOpacity(if j == 0 { 1.0 } else { 0.3 * f * f });
-                        if let Some(shape) = outline(&g.d2d, edge, sd, yc, half, thick, j as f32 / 4.0 * HAZE * s) {
+                        if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 4.0 * HAZE * s) {
                             rt.FillGeometry(&shape, &white, None);
                         }
                     }
@@ -312,37 +280,34 @@ impl Bumps {
                 let cs = 26.0 * s;
                 let cx = edge - sd * (thick + 14.0 * s + cs / 2.0 - (1.0 - k) * 10.0 * s);
                 let r = R { x: cx - cs / 2.0, y: yc - cs / 2.0, w: cs, h: cs };
-                ui::aura_faded(&base, &g.stops, &r, 7.0 * s, 5, s, k);
+                ui::aura_faded(base, g.stops, &r, 7.0 * s, 5, s, k);
                 if let (Ok(bg), Ok(fg)) = (rt.CreateSolidColorBrush(&ui::color(ui::BG), None), rt.CreateSolidColorBrush(&ui::color(ui::FG), None)) {
                     bg.SetOpacity(k);
                     fg.SetOpacity(k);
                     rt.FillRoundedRectangle(&ui::rounded(&r, 7.0 * s), &bg);
-                    match (label, g.digits.as_ref()) {
-                        (Some(n), Some(f)) => ui::text(&base, &n.to_string(), f, &R { y: r.y - 0.5 * s, ..r }, &fg),
+                    match (label, digits.as_ref()) {
+                        (Some(n), Some(f)) => ui::text(base, &n.to_string(), f, &R { y: r.y - 0.5 * s, ..r }, &fg),
                         _ => {
                             let a = 6.0 * s;
-                            rt.DrawLine(D2D_POINT_2F { x: cx - a, y: yc }, D2D_POINT_2F { x: cx + a, y: yc }, &fg, 2.0 * s, round);
-                            rt.DrawLine(D2D_POINT_2F { x: cx, y: yc - a }, D2D_POINT_2F { x: cx, y: yc + a }, &fg, 2.0 * s, round);
+                            rt.DrawLine(D2D_POINT_2F { x: cx - a, y: yc }, D2D_POINT_2F { x: cx + a, y: yc }, &fg, 2.0 * s, g.round);
+                            rt.DrawLine(D2D_POINT_2F { x: cx, y: yc - a }, D2D_POINT_2F { x: cx, y: yc + a }, &fg, 2.0 * s, g.round);
                         }
                     }
                 }
             }
-            let _ = rt.EndDraw(None, None);
-        }
+        });
     }
 }
 
 impl BumpSurface for Bumps {
     fn hwnds(&self) -> [isize; 2] {
-        [self.win[0].hwnd.0 as isize, self.win[1].hwnd.0 as isize]
+        [self.win[0].hwnd(), self.win[1].hwnd()]
     }
     fn warm(&mut self) {
         Bumps::warm(self);
     }
     fn hide_side(&mut self, i: usize) {
-        if self.win[i].visible {
-            self.win[i].hide();
-        }
+        self.win[i].hide();
     }
     fn hide_all(&mut self) {
         for w in &mut self.win {
@@ -350,15 +315,12 @@ impl BumpSurface for Bumps {
         }
     }
     fn render(&mut self, i: usize, d: &EdgeDraw, work: RECT, now: u64) {
-        self.warm();
         self.draw(i, d.side, d.q, d.swell, d.charge, d.label);
         let yc = (work.top + work.bottom) as f64 / 2.0;
         let (w, h) = (self.w as i32, self.h as i32);
-        let win = &mut self.win[i];
-        win.put(if d.side < 0 { work.left } else { work.right - w }, (yc - h as f64 / 2.0).round() as i32, d.alpha);
-        if !win.visible || now.saturating_sub(win.raised_at) > RAISE_MS {
-            win.raise(now);
-        }
+        let x = if d.side < 0 { work.left } else { work.right - w };
+        let y = (yc - h as f64 / 2.0).round() as i32;
+        self.win[i].present(x, y, d.alpha, now, RAISE_MS);
     }
 }
 
@@ -454,7 +416,7 @@ mod look {
         let mut sheet = vec![0u32; w * states.len() * h];
         for (k, (q, charge, label)) in states.iter().enumerate() {
             b.draw(1, 1, *q, 0.0, *charge, *label);
-            let px = b.win[1].snapshot();
+            let px = b.win[1].pixels();
             for y in 0..h {
                 for x in 0..w {
                     sheet[y * w * states.len() + k * w + x] = px[y * w + x];

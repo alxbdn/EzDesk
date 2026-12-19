@@ -8,6 +8,7 @@ use crate::coach::Spot;
 use crate::desktops::{Adapter, Desktops};
 use crate::hold::Hwnd;
 use crate::menu::Entry;
+use crate::system::TrayIconStatus;
 
 // Tray menu command ids
 pub const M_TASK_VIEW: usize = 1;
@@ -25,6 +26,9 @@ pub const HELP_URL: &str = "https://github.com/alxbdn/ezdesk#readme";
 pub enum Timer {
     Tray,
     Offer,
+    Welcome,
+    CheckTray,
+    Warm,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -46,14 +50,14 @@ pub trait Host {
     fn tray_notify(&mut self, title: &str, text: &str);
     fn readd_tray(&mut self);
     fn taskbar_all_desktops(&self) -> bool;
-    fn tray_icon_shown(&self) -> Option<bool>;
-    fn tray_icon_key(&self) -> Option<String>;
+    fn tray_icon_status(&self) -> TrayIconStatus;
+    fn first_run(&mut self) -> bool;
+    fn remove_startup_shortcuts(&mut self) -> bool;
     fn startup_on(&self) -> bool;
     fn set_startup(&mut self, on: bool);
     fn task_view_open(&self) -> bool;
     fn open_task_view(&mut self);
     fn open_url(&mut self, url: &str);
-    fn open_tray_icon_settings(&mut self);
     fn start_coach(&mut self, spot: Spot) -> bool;
     fn restart(&mut self);
     fn exit(&mut self);
@@ -105,6 +109,25 @@ impl<A: Adapter> AppController<A> {
 
     pub fn hold_enabled(&self) -> bool {
         self.hold_on
+    }
+
+    /// Runs post-boot startup policy: migrates legacy Startup shortcuts in simple mode and
+    /// schedules the initial welcome/tray-check, tray-sync, and warm-up timers.
+    pub fn start(&mut self, started_at_login: bool, host: &mut impl Host) {
+        if !self.env.packaged && !self.env.admin && (host.remove_startup_shortcuts() || host.startup_on()) {
+            host.set_startup(true);
+        }
+        if !started_at_login && host.first_run() {
+            host.set_timer(Timer::Welcome, 3000);
+        } else {
+            host.set_timer(Timer::CheckTray, 8000);
+        }
+        host.set_timer(Timer::Tray, 100);
+        host.set_timer(Timer::Warm, 5000);
+    }
+
+    pub fn tray_click(&mut self, host: &mut impl Host) {
+        host.open_task_view();
     }
 
     fn notify(&mut self, host: &mut impl Host, title: &str, text: &str, action: Note, ignored: Option<Note>) {
@@ -180,6 +203,7 @@ impl<A: Adapter> AppController<A> {
 
     /// First switch while the taskbar filters by current desktop: offer once to show all apps.
     pub fn offer_taskbar_all_desktops(&mut self, host: &mut impl Host) {
+        host.stop_timer(Timer::Offer);
         if host.taskbar_all_desktops() || host.setting_get("TaskbarOffered", 0) != 0 {
             return;
         }
@@ -195,10 +219,11 @@ impl<A: Adapter> AppController<A> {
 
     /// Remind the user if the desktop number is hidden under ^, stopping after 3 ignored notices.
     pub fn check_tray_icon(&mut self, host: &mut impl Host) {
+        host.stop_timer(Timer::CheckTray);
         if !self.tray_reminder || host.setting_get("TrayIgnored", 0) >= 3 {
             return;
         }
-        if host.tray_icon_shown() != Some(false) {
+        if host.tray_icon_status().shown != Some(false) {
             return;
         }
         self.notify(
@@ -211,7 +236,8 @@ impl<A: Adapter> AppController<A> {
     }
 
     pub fn welcome(&mut self, host: &mut impl Host) {
-        let shown = host.tray_icon_shown();
+        host.stop_timer(Timer::Welcome);
+        let shown = host.tray_icon_status().shown;
         if shown == Some(false) {
             return self.check_tray_icon(host);
         }
@@ -248,8 +274,12 @@ impl<A: Adapter> AppController<A> {
     }
 
     pub fn open_tray_icon_settings(&mut self, host: &mut impl Host) {
-        host.open_tray_icon_settings();
-        let lit = self.env.build >= 22000 && host.tray_icon_key().is_some_and(|key| host.start_coach(Spot::TrayIcon(key)));
+        host.open_url(if self.env.build >= 22000 {
+            "ms-settings:taskbar"
+        } else {
+            "shell:::{05d7b0f4-2121-4eff-bf6b-ed3f69b894d9}"
+        });
+        let lit = self.env.build >= 22000 && host.tray_icon_status().key.is_some_and(|key| host.start_coach(Spot::TrayIcon(key)));
         if !lit {
             let text = if self.env.build >= 22000 {
                 "Open Other system tray icons in the window that just opened, and turn on EzDesk."
@@ -261,7 +291,7 @@ impl<A: Adapter> AppController<A> {
     }
 
     pub fn menu_entries(&self, host: &impl Host) -> Vec<Entry> {
-        let icon_shown = host.tray_icon_shown() == Some(true);
+        let icon_shown = host.tray_icon_status().shown == Some(true);
         let mut e = vec![
             Entry::item(M_TASK_VIEW, "Task View").bold(),
             Entry::Sep,
@@ -319,11 +349,13 @@ mod tests {
         taskbar_all: bool,
         tray_shown: Option<bool>,
         tray_key: Option<String>,
+        first_run: bool,
+        had_shortcuts: bool,
         startup: bool,
+        set_startup_calls: Vec<bool>,
         task_view_open: bool,
         opened_task_view: usize,
         urls: Vec<String>,
-        tray_settings_opened: usize,
         coach_ok: bool,
         coaches: Vec<Spot>,
         restarts: usize,
@@ -343,11 +375,13 @@ mod tests {
                 taskbar_all: false,
                 tray_shown: Some(true),
                 tray_key: Some("k1".into()),
+                first_run: false,
+                had_shortcuts: false,
                 startup: false,
+                set_startup_calls: vec![],
                 task_view_open: false,
                 opened_task_view: 0,
                 urls: vec![],
-                tray_settings_opened: 0,
                 coach_ok: true,
                 coaches: vec![],
                 restarts: 0,
@@ -367,14 +401,27 @@ mod tests {
         fn tray_notify(&mut self, title: &str, text: &str) { self.notifies.push((title.into(), text.into())); }
         fn readd_tray(&mut self) { self.readds += 1; }
         fn taskbar_all_desktops(&self) -> bool { self.taskbar_all }
-        fn tray_icon_shown(&self) -> Option<bool> { self.tray_shown }
-        fn tray_icon_key(&self) -> Option<String> { self.tray_key.clone() }
+        fn tray_icon_status(&self) -> TrayIconStatus {
+            TrayIconStatus { shown: self.tray_shown, key: self.tray_key.clone() }
+        }
+        fn first_run(&mut self) -> bool {
+            let v = self.first_run;
+            self.first_run = false;
+            v
+        }
+        fn remove_startup_shortcuts(&mut self) -> bool {
+            let v = self.had_shortcuts;
+            self.had_shortcuts = false;
+            v
+        }
         fn startup_on(&self) -> bool { self.startup }
-        fn set_startup(&mut self, on: bool) { self.startup = on; }
+        fn set_startup(&mut self, on: bool) {
+            self.startup = on;
+            self.set_startup_calls.push(on);
+        }
         fn task_view_open(&self) -> bool { self.task_view_open }
         fn open_task_view(&mut self) { self.opened_task_view += 1; }
         fn open_url(&mut self, url: &str) { self.urls.push(url.into()); }
-        fn open_tray_icon_settings(&mut self) { self.tray_settings_opened += 1; }
         fn start_coach(&mut self, spot: Spot) -> bool {
             self.coaches.push(spot);
             self.coach_ok
@@ -475,7 +522,7 @@ mod tests {
         c.check_tray_icon(&mut h);
         c.note_done(true, &mut h);
         assert_eq!(h.setting_get("TrayIgnored", 0), 0);
-        assert_eq!(h.tray_settings_opened, 1);
+        assert_eq!(h.urls, vec!["ms-settings:taskbar"]);
         assert_eq!(h.coaches, vec![Spot::TrayIcon("k1".into())]);
     }
 
@@ -516,5 +563,46 @@ mod tests {
 
         let admin = AppController::new(Desktops::new(FakeDesktops::new(2, 0)), env(26100, false, true), 1, 99, &h);
         assert!(admin.menu_entries(&h).iter().any(|e| matches!(e, Entry::Item { id: M_STARTUP, enabled: false, checked: true, .. })));
+    }
+
+    #[test]
+    fn start_migrates_legacy_shortcuts_and_schedules_initial_timers() {
+        let mut h = FakeHost::new();
+        h.first_run = true;
+        h.had_shortcuts = true;
+        let mut c = AppController::new(Desktops::new(FakeDesktops::new(2, 0)), env(26100, false, false), 1, 99, &h);
+        c.start(false, &mut h);
+        assert_eq!(h.set_startup_calls, vec![true], "migrates removed shortcut to Run key");
+        assert_eq!(h.timers, vec![
+            (Timer::Welcome, Some(3000)),
+            (Timer::Tray, Some(100)),
+            (Timer::Warm, Some(5000)),
+        ]);
+
+        // At login: skip welcome even on first_run; packaged/admin skips shortcut migration
+        let mut h2 = FakeHost::new();
+        h2.first_run = true;
+        h2.had_shortcuts = true;
+        let mut packaged = AppController::new(Desktops::new(FakeDesktops::new(2, 0)), env(26100, true, false), 1, 99, &h2);
+        packaged.start(true, &mut h2);
+        assert!(h2.set_startup_calls.is_empty());
+        assert_eq!(h2.timers, vec![
+            (Timer::CheckTray, Some(8000)),
+            (Timer::Tray, Some(100)),
+            (Timer::Warm, Some(5000)),
+        ]);
+    }
+
+    #[test]
+    fn tray_click_and_win10_tray_settings_url() {
+        let mut h = FakeHost::new();
+        let mut c = AppController::new(Desktops::new(FakeDesktops::new(2, 0)), env(19045, false, false), 1, 99, &h);
+        c.tray_click(&mut h);
+        assert_eq!(h.opened_task_view, 1);
+
+        c.open_tray_icon_settings(&mut h);
+        assert_eq!(h.urls, vec!["shell:::{05d7b0f4-2121-4eff-bf6b-ed3f69b894d9}"]);
+        assert!(h.coaches.is_empty(), "coach only runs on Windows 11");
+        assert_eq!(h.notifies.len(), 1);
     }
 }

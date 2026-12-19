@@ -7,14 +7,10 @@
 //! (find, expand/collapse walk, focus hide, completion fade, timeout) is tested headlessly with a
 //! fake Settings adapter, while [`WinSettingsUi`] handles COM UI Automation, registry, and Direct2D.
 
-use crate::layered::Layered;
+use crate::layered::{DrawCtx, Layered};
 use crate::ui::{self, R};
 use crate::win;
-use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Direct2D::Common::*;
-use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::System::Com::{CoCreateInstance, CoIncrementMTAUsage, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Accessibility::*;
 
@@ -172,9 +168,6 @@ struct WinSettingsUi {
     target: Option<IUIAutomationElement>,
     opened: Option<IUIAutomationElement>,
     s: f32,
-    d2d: ID2D1Factory,
-    rt: Option<ID2D1DCRenderTarget>,
-    stops: Option<ID2D1GradientStopCollection>,
     win: Option<Layered>,
 }
 
@@ -195,9 +188,6 @@ impl WinSettingsUi {
                 target: None,
                 opened: None,
                 s,
-                d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?,
-                rt: None,
-                stops: None,
                 win: None,
             })
         }
@@ -332,60 +322,26 @@ impl SettingsUi for WinSettingsUi {
         let s = self.s;
         let m = (28.0 * s) as i32; // room for the glow and the badge
         let (w, h) = ((row.right - row.left + 2 * m) as usize, (row.bottom - row.top + 2 * m) as usize);
-        if self.win.as_ref().map(|l| (l.w, l.h)) != Some((w, h)) {
-            if let Some(old) = self.win.as_mut() {
-                old.destroy();
-            }
-            self.win = Some(Layered::new(w, h));
-            self.rt = None;
-        }
-        let win = self.win.as_mut().unwrap();
-        if self.rt.is_none() {
-            let props = D2D1_RENDER_TARGET_PROPERTIES {
-                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                dpiX: 96.0,
-                dpiY: 96.0,
-                ..Default::default()
-            };
-            self.rt = unsafe { self.d2d.CreateDCRenderTarget(&props) }.ok();
-            self.stops = self.rt.as_ref().and_then(|rt| rt.cast::<ID2D1RenderTarget>().ok()).and_then(|rt| ui::glow_stops(&rt));
-        }
-        let Some(rt) = self.rt.clone() else { return };
+        let win = self.win.get_or_insert_with(|| Layered::new(w, h));
+        win.resize(w, h);
         let inner = R { x: m as f32, y: m as f32, w: (row.right - row.left) as f32, h: (row.bottom - row.top) as f32 };
-        unsafe {
-            if rt.BindDC(win.dc(), &RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 }).is_err() {
-                return;
+        win.draw(|g: &DrawCtx<'_>| {
+            ui::aura(g.base, g.stops, &inner, 8.0 * s, 10, s);
+            if check {
+                ui::glow_check(g.base, g.stops, g.round, inner.x + inner.w + 4.0 * s, inner.y + inner.h / 2.0, 18.0 * s, s);
             }
-            rt.BeginDraw();
-            rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
-            if let (Some(st), Ok(base)) = (&self.stops, rt.cast::<ID2D1RenderTarget>()) {
-                ui::aura(&base, st, &inner, 8.0 * s, 10, s);
-                if check {
-                    ui::glow_check(&base, st, inner.x + inner.w + 4.0 * s, inner.y + inner.h / 2.0, 18.0 * s, s);
-                }
-            }
-            let _ = rt.EndDraw(None, None);
-        }
-        win.put(row.left - m, row.top - m, (255.0 * alpha) as u8);
-        if !win.visible || now.saturating_sub(win.raised_at) > 500 {
-            win.raise(now); // over Settings
-        }
+        });
+        win.present(row.left - m, row.top - m, (255.0 * alpha) as u8, now, 500);
     }
 
     fn hide_overlay(&mut self) {
         if let Some(w) = self.win.as_mut() {
-            if w.visible {
-                w.hide();
-            }
+            w.hide();
         }
     }
 
     fn close_overlay(&mut self) {
-        if let Some(w) = self.win.as_mut() {
-            w.destroy();
-        }
-        self.win = None;
+        self.win = None; // Drop destroys HWND + Surface
     }
 }
 

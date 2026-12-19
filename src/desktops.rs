@@ -61,7 +61,10 @@ impl Adapter for Box<dyn Adapter> {
 }
 
 pub struct Desktops<A: Adapter> {
-    pub a: A,
+    #[cfg(test)]
+    pub(crate) a: A,
+    #[cfg(not(test))]
+    a: A,
 }
 
 impl<A: Adapter> Desktops<A> {
@@ -149,7 +152,7 @@ pub enum BootResult {
     Fatal(String),
 }
 
-pub trait Loader {
+trait Loader {
     fn probe(&self, what: &str) -> bool;
     fn native(&self) -> Box<dyn Adapter>;
     fn load_dll(&self, build: u32) -> Result<Box<dyn Adapter>, String>;
@@ -202,7 +205,7 @@ fn probe_ok(what: &str) -> bool {
 
 /// Picks the best adapter for this Windows build: native `winvd` on 24H2+, else the DLL, falling
 /// back cleanly to a no-op adapter with a user warning if the DLL crashes during probing.
-pub fn select(build: u32, loader: &dyn Loader) -> BootResult {
+fn select(build: u32, loader: &dyn Loader) -> BootResult {
     if build >= native::MIN_BUILD && loader.probe("native") {
         return BootResult::Ready { desktops: Desktops::new(loader.native()), label: "desktops: compiled in (winvd)", warning: None };
     }

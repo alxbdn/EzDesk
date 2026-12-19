@@ -9,9 +9,12 @@
 use crate::glow;
 use crate::hold::Hwnd;
 use crate::win;
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
-use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetAncestor, GetWindowRect, SendMessageTimeoutW, SetForegroundWindow, WindowFromPoint, GA_ROOT, SMTO_ABORTIFHUNG, SMTO_BLOCK,
+    WM_NCHITTEST,
+};
 
 /// The border changes only after the window has been still this long, and this often at most.
 pub const STILL_MS: u64 = 120;
@@ -24,9 +27,33 @@ pub trait WinOps {
     fn pos(&self, hwnd: Hwnd) -> Option<(i32, i32, i32, i32)>;
     /// 0xRRGGBB, or None for Windows' default.
     fn border(&self, hwnd: Hwnd, rgb: Option<u32>);
+    /// Returns the real top-level window if `(x, y)` hits its title bar (`HTCAPTION`).
+    fn qualify_press(&self, _x: i32, _y: i32) -> Option<Hwnd> {
+        None
+    }
+    /// True if `(x, y)` on `hwnd` is a title-bar or client-area drag (not a border resize).
+    fn qualify_drag(&self, _hwnd: Hwnd, _x: i32, _y: i32) -> bool {
+        true
+    }
+    /// Work area of the monitor containing `(x, y)`.
+    fn work_area(&self, _x: i32, _y: i32) -> RECT {
+        RECT::default()
+    }
+    /// Brings a dropped window back to the foreground.
+    fn focus(&self, _hwnd: Hwnd) {}
 }
 
-/// Win32 DWM adapter: DWMWA_BORDER_COLOR (34) on Windows 11.
+/// WM_NCHITTEST at (x, y): 2 = title bar (HTCAPTION), 1 = client area. 0 if it doesn't answer.
+fn hit_test(h: windows::Win32::Foundation::HWND, x: i32, y: i32) -> usize {
+    let mut r = 0usize;
+    let l = ((y as u32 & 0xFFFF) << 16) | (x as u32 & 0xFFFF);
+    unsafe {
+        SendMessageTimeoutW(h, WM_NCHITTEST, WPARAM(0), LPARAM(l as i32 as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, Some(&mut r));
+    }
+    r
+}
+
+/// Win32 DWM & window-qualification adapter.
 pub struct Dwm {
     can: bool,
 }
@@ -54,6 +81,24 @@ impl WinOps for Dwm {
             let _ = DwmSetWindowAttribute(win::hwnd(h), DWMWINDOWATTRIBUTE(34), &colorref as *const u32 as *const _, 4);
         }
     }
+    fn qualify_press(&self, x: i32, y: i32) -> Option<Hwnd> {
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+        if root.is_invalid() || !win::is_real_window(root) || hit_test(root, x, y) != 2 {
+            return None;
+        }
+        Some(win::id(root))
+    }
+    fn qualify_drag(&self, hwnd: Hwnd, x: i32, y: i32) -> bool {
+        matches!(hit_test(win::hwnd(hwnd), x, y), 1 | 2)
+    }
+    fn work_area(&self, x: i32, y: i32) -> RECT {
+        win::work_area_at(x, y)
+    }
+    fn focus(&self, hwnd: Hwnd) {
+        unsafe {
+            let _ = SetForegroundWindow(win::hwnd(hwnd));
+        }
+    }
 }
 
 pub struct HeldWindow<O: WinOps> {
@@ -69,6 +114,10 @@ pub struct HeldWindow<O: WinOps> {
 impl<O: WinOps> HeldWindow<O> {
     pub fn new(ops: O) -> Self {
         HeldWindow { ops, hwnd: 0, lit: false, color: None, geo: None, still_at: 0, border_at: 0 }
+    }
+
+    pub(crate) fn ops(&self) -> &O {
+        &self.ops
     }
 
     pub fn grab(&mut self, hwnd: Hwnd, now: u64) {

@@ -10,7 +10,6 @@
 use crate::desktops::Adapter;
 use crate::hold::Hwnd;
 use crate::win;
-use std::cell::Cell;
 use windows::core::PCSTR;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -31,7 +30,7 @@ pub struct VdaAdapter {
     name: Option<FnName>,
     pin: Option<FnHwnd>,
     unpin: Option<FnHwnd>,
-    broken: Cell<bool>,
+    broken: bool,
 }
 
 /// The DLL for this Windows: Windows 11 (build 22000+) or Windows 10.
@@ -56,7 +55,7 @@ impl VdaAdapter {
                 name: f("GetDesktopName").map(|p| std::mem::transmute::<_, FnName>(p)), // Windows 11 build only
                 pin: f("PinWindow").map(|p| std::mem::transmute::<_, FnHwnd>(p)),
                 unpin: f("UnPinWindow").map(|p| std::mem::transmute::<_, FnHwnd>(p)),
-                broken: Cell::new(false),
+                broken: false,
             }
         };
         if a.count.is_none() || a.current.is_none() || a.move_window.is_none() || a.hook.is_none() {
@@ -67,7 +66,7 @@ impl VdaAdapter {
 
     /// One DLL with nothing in it: for when the probe crashed. Everything is a no-op.
     pub fn broken() -> Self {
-        VdaAdapter { count: None, current: None, move_window: None, hook: None, go_to: None, name: None, pin: None, unpin: None, broken: Cell::new(true) }
+        VdaAdapter { count: None, current: None, move_window: None, hook: None, go_to: None, name: None, pin: None, unpin: None, broken: true }
     }
 }
 
@@ -78,7 +77,7 @@ fn proc(h: HMODULE, name: &str) -> Option<unsafe extern "system" fn() -> isize> 
 
 impl Adapter for VdaAdapter {
     fn broken(&self) -> bool {
-        self.broken.get()
+        self.broken
     }
     fn can_pin(&self) -> bool {
         self.pin.is_some() && self.unpin.is_some()

@@ -61,10 +61,24 @@ unsafe extern "system" fn on_move_size(_: HWINEVENTHOOK, event: u32, hwnd: HWND,
     }
 }
 
+fn primary_down_msg(swapped: bool) -> u32 {
+    if swapped { WM_RBUTTONDOWN } else { WM_LBUTTONDOWN }
+}
+
+/// Maps a signed wheel delta to the `WM_WHEEL` payload (`1` = next, `usize::MAX` = previous).
+/// Zero-delta events return `None` so they pass through untouched.
+fn wheel_step(delta: i16) -> Option<usize> {
+    match delta.cmp(&0) {
+        std::cmp::Ordering::Less => Some(1),
+        std::cmp::Ordering::Greater => Some(usize::MAX),
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
 unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-        let primary = if SWAPPED.load(Ordering::Relaxed) != 0 { WM_RBUTTONDOWN } else { WM_LBUTTONDOWN };
+        let primary = primary_down_msg(SWAPPED.load(Ordering::Relaxed) != 0);
         match wparam.0 as u32 {
             WM_MOUSEWHEEL => {
                 let root = GetAncestor(WindowFromPoint(info.pt), GA_ROOT);
@@ -72,8 +86,10 @@ unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) ->
                     && !over_tray_area(root, info.pt.x, info.pt.y)
                 {
                     let delta = (info.mouseData >> 16) as i16;
-                    post(WM_WHEEL, if delta < 0 { 1 } else { usize::MAX }, 0); // usize::MAX: -1
-                    return LRESULT(1); // taken: the taskbar doesn't scroll
+                    if let Some(step) = wheel_step(delta) {
+                        post(WM_WHEEL, step, 0);
+                        return LRESULT(1); // taken: the taskbar doesn't scroll
+                    }
                 }
             }
             m if m == primary => post(WM_PRESS, info.pt.x as usize, info.pt.y as isize),
@@ -81,4 +97,22 @@ unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wheel_step_maps_direction_and_ignores_zero() {
+        assert_eq!(wheel_step(-120), Some(1));
+        assert_eq!(wheel_step(120), Some(usize::MAX));
+        assert_eq!(wheel_step(0), None);
+    }
+
+    #[test]
+    fn primary_button_respects_swapped_mouse() {
+        assert_eq!(primary_down_msg(false), WM_LBUTTONDOWN);
+        assert_eq!(primary_down_msg(true), WM_RBUTTONDOWN);
+    }
 }

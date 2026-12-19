@@ -225,6 +225,7 @@ struct Inner {
     dw: IDWriteFactory,
     rt: Option<ID2D1HwndRenderTarget>,
     stops: Option<ID2D1GradientStopCollection>,
+    round: Option<ID2D1StrokeStyle>,
     text: IDWriteTextFormat,
     text_bold: IDWriteTextFormat,
     state: Interaction,
@@ -337,7 +338,7 @@ impl Inner {
                             let pen = if *enabled { &fg } else { &dis };
                             if *ok {
                                 if let Some(st) = &self.stops {
-                                    ui::glow_check(&rt, st, r.x + 16.0 * s, r.y + r.h / 2.0, 10.0 * s, s);
+                                    ui::glow_check(&rt, st, self.round.as_ref(), r.x + 16.0 * s, r.y + r.h / 2.0, 10.0 * s, s);
                                 }
                             } else if *checked {
                                 let (cx, cy) = (r.x + 16.0 * s, r.y + r.h / 2.0);
@@ -459,9 +460,10 @@ impl Menu {
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let text = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_NORMAL)?;
             let text_bold = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
+            let round = ui::round_stroke(&d2d);
             ui::style_window(hwnd);
             MENU.with(|m| {
-                *m.borrow_mut() = Some(Inner { hwnd, owner, s, d2d, dw, rt: None, stops: None, text, text_bold, state: Interaction::default() });
+                *m.borrow_mut() = Some(Inner { hwnd, owner, s, d2d, dw, rt: None, stops: None, round, text, text_bold, state: Interaction::default() });
             });
             Some(Menu { hwnd })
         }
