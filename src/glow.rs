@@ -1,6 +1,6 @@
-//! EzDesk's light, as numbers: Windows blue (#0063B1) brightening to white and back. The rails,
-//! the tray number, the dock, the menus and the Settings guide all flow through this palette
-//! (with Direct2D: see ui::glow_stops); the held window's border takes its colour from it too.
+//! EzDesk's light, as numbers: Windows blue (#0063B1) brightening to white and back. The side
+//! bumps, the tray number, the menus and the Settings guide all flow through this palette
+//! (with Direct2D: see ui::glow_stops).
 
 /// Blue to white and back.
 pub const COLORS: [u32; 6] = [0x0063B1, 0x2A82CC, 0x8CC0EC, 0xFFFFFF, 0x8CC0EC, 0x2A82CC];

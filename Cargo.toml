@@ -5,7 +5,7 @@ edition = "2021"
 description = "Move windows between virtual desktops with the mouse, and see which desktop you're on"
 license = "MIT"
 repository = "https://github.com/alxbdn/ezdesk"
-build = "build.rs"
+build = ".github/scripts/build.rs"
 
 [[bin]]
 name = "EzDesk"

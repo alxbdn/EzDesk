@@ -18,7 +18,6 @@ mod coach;
 mod controller;
 mod desktops;
 mod glow;
-mod held;
 mod hold;
 mod hooks;
 mod layered;
@@ -33,8 +32,7 @@ mod win;
 use bumps::Bumps;
 use controller::{AppController, Env, Host, Timer};
 use desktops::{Adapter, BootResult};
-use held::Dwm;
-use hold::HoldSession;
+use hold::{HoldSession, Win32Ops};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use system::Settings;
@@ -202,7 +200,7 @@ impl Host for WinHost {
 struct App {
     ctrl: AppController<Box<dyn Adapter>>,
     host: WinHost,
-    hold: HoldSession<Dwm, Bumps>,
+    hold: HoldSession<Win32Ops, Bumps>,
     menu: Option<menu::Menu>,
     swapped: bool,
     taskbar_created: u32,
@@ -438,7 +436,7 @@ fn main() {
     let mut app = App {
         ctrl,
         host,
-        hold: HoldSession::new(Dwm::new(build >= 22000), Bumps::new(scale), scale),
+        hold: HoldSession::new(Win32Ops, Bumps::new(scale), scale),
         menu: menu::Menu::new(hwnd, scale as f32),
         swapped,
         taskbar_created,

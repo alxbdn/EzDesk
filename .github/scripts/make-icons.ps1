@@ -1,5 +1,5 @@
 ﻿# Generates the tray icons: a black rounded square with a blue number, 1-9 plus 'more' for 10+.
-# Usage: .\make-icons.ps1 -OutDir <folder> [-Outline 0|1|2] [-Ink '#RRGGBB']
+# Usage: .\.github\scripts\make-icons.ps1 -OutDir <folder> [-Outline 0|1|2] [-Ink '#RRGGBB']
 #   Outline: border width in px at 16px (0 = none); Ink: the number's (and border's) colour
 # (The app's own icon is brand\ezdesk.ico; these are only the numbered tray badges.)
 param([Parameter(Mandatory)] [string]$OutDir, [double]$Outline = 0, [string]$Ink = '#4FA6EC',

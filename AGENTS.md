@@ -2,13 +2,13 @@
 
 ## Code
 
-- Keep EzDesk local and offline: no telemetry, no analytics, no account, and no runtime network calls (only **Help** opens the GitHub README in the user's browser; `build-release.ps1` and `admin/install.ps1` download pinned SHA-256-verified DLLs only at build/install time).
+- Keep EzDesk local and offline: no telemetry, no analytics, no account, and no runtime network calls (only **Help** opens the GitHub README in the user's browser; `.github/scripts/build-release.ps1` and `admin/install.ps1` download pinned SHA-256-verified DLLs only at build/install time).
 - Keep EzDesk mouse-only: avoid keyboard shortcuts and never install a global keyboard hook (`WH_KEYBOARD_LL`), which antivirus tools flag as a keylogger. Use `WH_MOUSE_LL` on its own thread, `SetWinEventHook`, and `vendor/winvd` / `VirtualDesktopAccessor` instead.
 - Preserve `src/main.rs` startup order: create the main window, message filters, and tray icon before probing virtual-desktop adapters or installing hooks, so the app stays responsive and exitable even when Windows virtual desktops are unavailable.
 - Probe virtual-desktop adapters (`--probe native` / `--probe dll`) in a child process before using them in-process so incompatible Windows builds degrade cleanly instead of crashing.
-- Keep domain logic (`hold.rs`, `desktops.rs`, `held.rs`, `menu.rs`, `coach.rs`, `tray.rs`, `glow.rs`) pure or behind trait seams (`Adapter`, `WinOps`) so `cargo test` runs headless without touching real desktops or windows.
-- Restore every temporary modification to another app's window (pin state, `DWMWA_BORDER_COLOR`) on drop and in `App::shut_down`.
-- Embed icon and version metadata into every shipped `EzDesk.exe` (`build.rs`, enforced with `EZDESK_REQUIRE_RESOURCES=1`), and SHA-256-verify downloaded DLLs in `build-release.ps1` and `admin/install.ps1`.
+- Keep domain logic (`controller.rs`, `hold.rs`, `desktops.rs`, `bumps.rs`, `badge.rs`, `menu.rs`, `coach.rs`, `tray.rs`, `glow.rs`, `system.rs`, `hooks.rs`) pure or behind trait seams (`Host`, `Adapter`, `WinOps`, `BumpSurface`, `SettingsUi`) so `cargo test` runs headless without touching real desktops or windows.
+- Restore every temporary modification to another app's window (pin state) on drop and in `App::shut_down`.
+- Embed icon and version metadata into every shipped `EzDesk.exe` (`.github/scripts/build.rs`, enforced with `EZDESK_REQUIRE_RESOURCES=1`), and SHA-256-verify downloaded DLLs in `.github/scripts/build-release.ps1` and `admin/install.ps1`.
 - Write clear names; keep comments concise and focused on Win32 invariants or non-obvious behavior.
 
 ## UI
@@ -32,7 +32,7 @@
 - Run the local checks before opening or updating a PR:
   - `cargo test`
   - `cargo clippy --all-targets -- -D warnings`
-  - `powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 0.0.1` when changing packaging, icons, or bundled files.
+  - `powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Version 0.0.1` when changing packaging, icons, or bundled files.
 
 ## Releases
 

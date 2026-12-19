@@ -1,4 +1,4 @@
-# Builds the Microsoft Store package from the release folder made by build-release.ps1.
+# Builds the Microsoft Store package from the release folder made by .github\scripts\build-release.ps1.
 #   .\store\build-msix.ps1 -Version 1.0.2            layout in dist\msix-layout, + dist\EzDesk.msix if makeappx is available
 #   .\store\build-msix.ps1 -Version 1.0.2 -LayoutOnly  just the layout (enough for a local test with Developer Mode)
 # The package is unsigned: the Store signs it on submission.
@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 if (-not $AppDir) { $AppDir = Join-Path $root 'dist\EzDesk' }
-if (-not (Test-Path "$AppDir\EzDesk.exe")) { throw "Run build-release.ps1 first: $AppDir\EzDesk.exe not found" }
+if (-not (Test-Path "$AppDir\EzDesk.exe")) { throw "Run .\.github\scripts\build-release.ps1 first: $AppDir\EzDesk.exe not found" }
 
 # Store versions are Major.Minor.Build.0 (the last number is reserved for the Store)
 $parts = @($Version.Split('.') | ForEach-Object { [int]$_ }); while ($parts.Count -lt 3) { $parts += 0 }

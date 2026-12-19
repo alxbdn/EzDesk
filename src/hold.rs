@@ -1,12 +1,16 @@
 //! The hold-and-carry session: what holding a window means, from title-bar qualification through
-//! edge-drop proximity, desktop switching, border restoration, and carried-drop focus.
+//! edge-drop proximity, desktop switching, and carried-drop focus.
 //!
 //! All state transitions sit inside [`HoldSession`] behind narrow [`WinOps`] and [`BumpSurface`]
 //! seams so the entire carry lifecycle is tested headlessly through one interface.
 
 use crate::bumps::{BumpSurface, EdgeState};
 use crate::desktops::{Adapter, Desktops};
-use crate::held::{HeldWindow, WinOps};
+use crate::win;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetAncestor, SendMessageTimeoutW, SetForegroundWindow, WindowFromPoint, GA_ROOT, SMTO_ABORTIFHUNG, SMTO_BLOCK, WM_NCHITTEST,
+};
 
 /// Held this long, moving or not: the side bumps come up.
 pub const OPEN_MS: u64 = 300;
@@ -15,6 +19,52 @@ pub const EDGE_MS: u64 = 750;
 
 pub type Hwnd = isize;
 
+/// Narrow Win32 window seam for [`HoldSession`] (title-bar hit-testing, work area, drop focus).
+pub trait WinOps {
+    /// Returns the real top-level window if `(x, y)` hits its title bar (`HTCAPTION`).
+    fn qualify_press(&self, x: i32, y: i32) -> Option<Hwnd>;
+    /// True if `(x, y)` on `hwnd` is a title-bar or client-area drag (not a border resize).
+    fn qualify_drag(&self, hwnd: Hwnd, x: i32, y: i32) -> bool;
+    /// Work area of the monitor containing `(x, y)`.
+    fn work_area(&self, x: i32, y: i32) -> RECT;
+    /// Brings a dropped window back to the foreground.
+    fn focus(&self, hwnd: Hwnd);
+}
+
+/// WM_NCHITTEST at (x, y): 2 = title bar (HTCAPTION), 1 = client area. 0 if it doesn't answer.
+fn hit_test(h: HWND, x: i32, y: i32) -> usize {
+    let mut r = 0usize;
+    let l = ((y as u32 & 0xFFFF) << 16) | (x as u32 & 0xFFFF);
+    unsafe {
+        SendMessageTimeoutW(h, WM_NCHITTEST, WPARAM(0), LPARAM(l as i32 as isize), SMTO_ABORTIFHUNG | SMTO_BLOCK, 200, Some(&mut r));
+    }
+    r
+}
+
+/// Production Win32 implementation of [`WinOps`].
+pub struct Win32Ops;
+
+impl WinOps for Win32Ops {
+    fn qualify_press(&self, x: i32, y: i32) -> Option<Hwnd> {
+        let root = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+        if root.is_invalid() || !win::is_real_window(root) || hit_test(root, x, y) != 2 {
+            return None;
+        }
+        Some(win::id(root))
+    }
+    fn qualify_drag(&self, hwnd: Hwnd, x: i32, y: i32) -> bool {
+        matches!(hit_test(win::hwnd(hwnd), x, y), 1 | 2)
+    }
+    fn work_area(&self, x: i32, y: i32) -> RECT {
+        win::work_area_at(x, y)
+    }
+    fn focus(&self, hwnd: Hwnd) {
+        unsafe {
+            let _ = SetForegroundWindow(win::hwnd(hwnd));
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Idle,
@@ -22,8 +72,8 @@ enum Phase {
     Dragging,
 }
 
-/// Deep hold-and-carry session: owns window qualification, gesture timing, held-window border
-/// lighting (restored on release and Drop), and edge-drop proximity/contact/rendering.
+/// Deep hold-and-carry session: owns window qualification, gesture timing, and edge-drop
+/// proximity, contact, rendering, and desktop switching.
 pub struct HoldSession<O: WinOps, B: BumpSurface> {
     phase: Phase,
     hwnd: Hwnd,
@@ -33,7 +83,7 @@ pub struct HoldSession<O: WinOps, B: BumpSurface> {
     carried: bool,
     edge_side: i32,
     edge_since: u64,
-    held: HeldWindow<O>,
+    ops: O,
     edge: EdgeState,
     surface: B,
     pinned: bool,
@@ -50,7 +100,7 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
             carried: false,
             edge_side: 0,
             edge_since: 0,
-            held: HeldWindow::new(ops),
+            ops,
             edge: EdgeState::new(scale),
             surface,
             pinned: false,
@@ -88,7 +138,7 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
         if !enabled || !desk.can_carry() || self.active() {
             return false;
         }
-        let Some(hwnd) = self.held.ops().qualify_press(x, y) else { return false };
+        let Some(hwnd) = self.ops.qualify_press(x, y) else { return false };
         self.reset_gesture();
         self.phase = Phase::Pressed;
         self.hwnd = hwnd;
@@ -100,7 +150,7 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
 
     /// Windows announced a move/size drag start: pins the window if it's a title/client drag.
     pub fn drag_start<A: Adapter>(&mut self, enabled: bool, hwnd: Hwnd, x: i32, y: i32, now: u64, desk: &Desktops<A>) -> bool {
-        if !enabled || !desk.can_carry() || self.phase == Phase::Dragging || !self.held.ops().qualify_drag(hwnd, x, y) {
+        if !enabled || !desk.can_carry() || self.phase == Phase::Dragging || !self.ops.qualify_drag(hwnd, x, y) {
             return false;
         }
         if !(self.phase == Phase::Pressed && hwnd == self.hwnd) {
@@ -129,7 +179,6 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
         let carried = self.carried;
         self.reset_gesture();
         self.hide_bumps();
-        self.held.release();
         Some((hwnd, carried))
     }
 
@@ -137,12 +186,12 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
     pub fn finish_drop<A: Adapter>(&self, hwnd: Hwnd, carried: bool, desk: &Desktops<A>) {
         desk.drop_here(hwnd, carried);
         if carried {
-            self.held.ops().focus(hwnd);
+            self.ops.focus(hwnd);
         }
     }
 
-    /// Every 15 ms while active: draws the edge drops first, pins them once, updates the held
-    /// window's border, then advances gesture timing so a desktop switch never happens mid-frame.
+    /// Every 15 ms while active: draws the edge drops first, pins them once, then advances
+    /// gesture timing so a desktop switch never happens mid-frame.
     pub fn tick<A: Adapter>(&mut self, x: i32, now: u64, down: bool, desk: &Desktops<A>) -> bool {
         if !self.active() {
             return false;
@@ -165,14 +214,12 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
         } else {
             0
         };
-        self.held.frame(now);
 
         match self.phase {
             Phase::Idle => return false,
             Phase::Pressed if !down => {
                 self.reset_gesture();
                 self.hide_bumps();
-                self.held.release();
                 return false;
             }
             Phase::Dragging if !down => return true, // released: Windows' drag-end callback is on its way
@@ -180,9 +227,8 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
         }
 
         if !self.edge.is_open() && now.saturating_sub(self.since) >= OPEN_MS {
-            let work = self.held.ops().work_area(self.x, self.y);
+            let work = self.ops.work_area(self.x, self.y);
             self.edge.open(work, now, desk.current() == 0);
-            self.held.grab(self.hwnd, now);
         }
 
         if self.phase == Phase::Dragging && self.edge.is_open() {
@@ -200,13 +246,12 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
         self.active()
     }
 
-    /// Never leave a window pinned to every desktop, or lit, behind us.
+    /// Never leave a window pinned to every desktop behind us.
     pub fn shut_down<A: Adapter>(&mut self, desk: &Desktops<A>) {
         if self.phase == Phase::Dragging && self.hwnd != 0 {
             desk.drop_here(self.hwnd, true);
         }
         self.reset_gesture();
-        self.held.release();
         self.hide_bumps();
     }
 
@@ -223,32 +268,25 @@ mod tests {
     use crate::desktops::fake::FakeDesktops;
     use std::cell::RefCell;
     use std::rc::Rc;
-    use windows::Win32::Foundation::RECT;
 
     const WORK: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
 
-    type BorderLog = Rc<RefCell<Vec<(Hwnd, Option<u32>)>>>;
     type FocusLog = Rc<RefCell<Vec<Hwnd>>>;
 
     struct FakeOps {
         press_hit: Option<Hwnd>,
         drag_ok: bool,
-        borders: BorderLog,
         focused: FocusLog,
     }
 
     impl FakeOps {
-        fn new(press_hit: Option<Hwnd>, drag_ok: bool) -> (Self, BorderLog, FocusLog) {
-            let borders = Rc::new(RefCell::new(vec![]));
+        fn new(press_hit: Option<Hwnd>, drag_ok: bool) -> (Self, FocusLog) {
             let focused = Rc::new(RefCell::new(vec![]));
-            (FakeOps { press_hit, drag_ok, borders: borders.clone(), focused: focused.clone() }, borders, focused)
+            (FakeOps { press_hit, drag_ok, focused: focused.clone() }, focused)
         }
     }
 
     impl WinOps for FakeOps {
-        fn can_border(&self) -> bool { true }
-        fn pos(&self, _: Hwnd) -> Option<(i32, i32, i32, i32)> { Some((100, 100, 800, 600)) }
-        fn border(&self, hwnd: Hwnd, rgb: Option<u32>) { self.borders.borrow_mut().push((hwnd, rgb)); }
         fn qualify_press(&self, _: i32, _: i32) -> Option<Hwnd> { self.press_hit }
         fn qualify_drag(&self, _: Hwnd, _: i32, _: i32) -> bool { self.drag_ok }
         fn work_area(&self, _: i32, _: i32) -> RECT { WORK }
@@ -278,12 +316,12 @@ mod tests {
     #[test]
     fn quick_click_and_unqualified_press_or_resize_do_nothing() {
         let desk = Desktops::new(FakeDesktops::new(2, 0));
-        let (ops, _, _) = FakeOps::new(None, false);
+        let (ops, _) = FakeOps::new(None, false);
         let mut s = HoldSession::new(ops, FakeSurface::default(), 1.0);
         assert!(!s.press(true, 100, 100, 0, &desk), "not a title bar");
         assert!(!s.drag_start(true, 7, 100, 100, 0, &desk), "border resize rejected");
 
-        let (ops, _, _) = FakeOps::new(Some(7), true);
+        let (ops, _) = FakeOps::new(Some(7), true);
         let mut s = HoldSession::new(ops, FakeSurface::default(), 1.0);
         assert!(!s.press(false, 100, 100, 0, &desk), "disabled");
         assert!(s.press(true, 100, 100, 0, &desk));
@@ -296,7 +334,7 @@ mod tests {
     #[test]
     fn held_still_opens_at_300ms_and_never_steps_in_edge() {
         let desk = Desktops::new(FakeDesktops::new(2, 0));
-        let (ops, _, _) = FakeOps::new(Some(7), true);
+        let (ops, _) = FakeOps::new(Some(7), true);
         let mut s = HoldSession::new(ops, FakeSurface::default(), 1.0);
         assert!(s.press(true, 500, 50, 0, &desk));
         assert!(!s.press(true, 500, 50, 50, &desk), "second press ignored while active");
@@ -314,7 +352,7 @@ mod tests {
     #[test]
     fn drag_alone_counts_from_start_and_ignores_other_window_end() {
         let desk = Desktops::new(FakeDesktops::new(2, 0));
-        let (ops, _, _) = FakeOps::new(None, true);
+        let (ops, _) = FakeOps::new(None, true);
         let mut s = HoldSession::new(ops, FakeSurface::default(), 1.0);
         assert!(s.drag_start(true, 7, 500, 50, 1000, &desk));
         s.tick(500, 1299, true, &desk);
@@ -329,7 +367,7 @@ mod tests {
     #[test]
     fn end_to_end_press_drag_step_leaving_restarts_and_drop_focuses() {
         let desk = Desktops::new(FakeDesktops::new(3, 1));
-        let (ops, borders, focused) = FakeOps::new(Some(7), true);
+        let (ops, focused) = FakeOps::new(Some(7), true);
         let mut s = HoldSession::new(ops, FakeSurface::default(), 1.0);
 
         assert!(s.press(true, 500, 50, 0, &desk));
@@ -337,13 +375,11 @@ mod tests {
         s.tick(510, 300, true, &desk);
         assert!(s.edge.is_open());
 
-        // Enter right edge at t=500 -> pins bumps once; still at t=700 -> border lights
+        // Enter right edge at t=500 -> pins bumps once
         s.tick(1915, 500, true, &desk);
         assert!(s.pinned);
         assert_eq!(s.surface.renders, 2);
         assert_eq!(s.surface.last_right.unwrap().label, Some(3));
-        s.tick(1915, 700, true, &desk);
-        assert!(matches!(borders.borrow().last(), Some(&(7, Some(_)))));
         assert!((s.edge_fill(1, 875) - 0.5).abs() < 0.01);
 
         // Leave right edge at t=1100 and re-enter at t=1200 -> timer restarts
@@ -358,29 +394,25 @@ mod tests {
         s.tick(1915, 2700, true, &desk);
         assert_eq!((desk.count(), desk.current()), (4, 3));
 
-        // End drag & finish_drop -> border restored, bumps hidden, window moved+unpinned+focused
+        // End drag & finish_drop -> bumps hidden, window moved+unpinned+focused
         let (hwnd, carried) = s.drag_end(7).expect("dropped");
         assert!(!s.active());
         assert_eq!(s.surface.hidden, 1);
-        assert_eq!(borders.borrow().last(), Some(&(7, None)));
         s.finish_drop(hwnd, carried, &desk);
         assert_eq!(*focused.borrow(), vec![7]);
         assert_eq!(desk.a.says(), "pin 7, pin 91, pin 92, right, new, move 7 3, unpin 7");
     }
 
     #[test]
-    fn shut_down_unpins_dragged_window_and_restores_border() {
+    fn shut_down_unpins_dragged_window() {
         let desk = Desktops::new(FakeDesktops::new(2, 1));
-        let (ops, borders, _) = FakeOps::new(None, true);
+        let (ops, _) = FakeOps::new(None, true);
         let mut s = HoldSession::new(ops, FakeSurface::default(), 1.0);
         s.drag_start(true, 42, 0, 0, 0, &desk);
         s.tick(500, 300, true, &desk);
         s.tick(500, 500, true, &desk);
-        s.tick(500, 700, true, &desk);
-        assert!(matches!(borders.borrow().last(), Some(&(42, Some(_)))));
         s.shut_down(&desk);
         assert!(!s.active());
-        assert_eq!(borders.borrow().last(), Some(&(42, None)));
         assert_eq!(desk.a.says(), "pin 42, pin 91, pin 92, move 42 1, unpin 42");
     }
 }
