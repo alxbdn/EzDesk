@@ -1,12 +1,13 @@
-//! EzDesk's tray icon menu: shadcn/ui's dropdown menu in its dark "zinc" theme, a check for the
-//! options that are on, greyed items that can't be used, and EzDesk's flowing light round the item
-//! under the mouse.
+//! EzDesk's tray icon menu: flat EzDesign zinc popover supporting both Windows Light and Dark
+//! themes, green `--success-text` check marks for verified Windows settings, `--destructive`
+//! styling for Exit, and zero idle timers.
 //! Keyboard: ↑ ↓ to move, Enter/Space to choose, Esc to close; clicking anywhere else closes it.
 //!
-//! `Menu` owns its Win32 window, window procedure, timer, and Direct2D rendering. Callers only
-//! open or close it and receive [`WM_MENU_SELECT`] with the chosen item id in `wParam`.
+//! `Menu` owns its Win32 window, window procedure, and Direct2D rendering. Callers only open or
+//! close it and receive [`WM_MENU_SELECT`] with the chosen item id in `wParam`.
 
-use crate::ui::{self, color, rounded, BG, BORDER, DISABLED, FG, R, SECONDARY};
+use crate::system;
+use crate::ui::{self, color, color_a, rounded, Theme, R};
 use crate::win::{self, pcw, wide};
 use std::cell::RefCell;
 use std::sync::Once;
@@ -28,38 +29,55 @@ const CLASS: &str = "EzDeskMenu";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entry {
-    /// ok: one of Windows' settings, set the right way: a check in the flowing light.
-    Item { id: usize, label: String, checked: bool, enabled: bool, bold: bool, ok: bool },
+    /// `ok`: a Windows setting configured as recommended (green check). `destructive`: Exit-style action.
+    Item { id: usize, label: String, checked: bool, enabled: bool, bold: bool, ok: bool, destructive: bool },
     Sep,
 }
 
 impl Entry {
     pub fn item(id: usize, label: &str) -> Entry {
-        Entry::Item { id, label: label.to_string(), checked: false, enabled: true, bold: false, ok: false }
+        Entry::Item { id, label: label.to_string(), checked: false, enabled: true, bold: false, ok: false, destructive: false }
     }
     pub fn checked(self, on: bool) -> Entry {
         match self {
-            Entry::Item { id, label, enabled, bold, ok, .. } => Entry::Item { id, label, checked: on, enabled, bold, ok },
+            Entry::Item { id, label, enabled, bold, ok, destructive, .. } => {
+                Entry::Item { id, label, checked: on, enabled, bold, ok, destructive }
+            }
             e => e,
         }
     }
     pub fn enabled(self, on: bool) -> Entry {
         match self {
-            Entry::Item { id, label, checked, bold, ok, .. } => Entry::Item { id, label, checked, enabled: on, bold, ok },
+            Entry::Item { id, label, checked, bold, ok, destructive, .. } => {
+                Entry::Item { id, label, checked, enabled: on, bold, ok, destructive }
+            }
             e => e,
         }
     }
     /// The default action (what a click on the icon does): in semibold, as Windows shows it.
     pub fn bold(self) -> Entry {
         match self {
-            Entry::Item { id, label, checked, enabled, ok, .. } => Entry::Item { id, label, checked, enabled, bold: true, ok },
+            Entry::Item { id, label, checked, enabled, ok, destructive, .. } => {
+                Entry::Item { id, label, checked, enabled, bold: true, ok, destructive }
+            }
             e => e,
         }
     }
-    /// One of Windows' settings: when it's set the right way, a check in the flowing light.
+    /// One of Windows' settings: when it's set the right way, shown with a green `--success-text` check.
     pub fn ok(self, on: bool) -> Entry {
         match self {
-            Entry::Item { id, label, checked, enabled, bold, .. } => Entry::Item { id, label, checked, enabled, bold, ok: on },
+            Entry::Item { id, label, checked, enabled, bold, destructive, .. } => {
+                Entry::Item { id, label, checked, enabled, bold, ok: on, destructive }
+            }
+            e => e,
+        }
+    }
+    /// Destructive action (e.g. Exit): drawn in `--destructive` with `--destructive-muted` hover.
+    pub fn destructive(self, on: bool) -> Entry {
+        match self {
+            Entry::Item { id, label, checked, enabled, bold, ok, .. } => {
+                Entry::Item { id, label, checked, enabled, bold, ok, destructive: on }
+            }
             e => e,
         }
     }
@@ -221,10 +239,10 @@ struct Inner {
     hwnd: HWND,
     owner: HWND,
     s: f32,
+    theme: Theme,
     d2d: ID2D1Factory,
     dw: IDWriteFactory,
     rt: Option<ID2D1HwndRenderTarget>,
-    stops: Option<ID2D1GradientStopCollection>,
     round: Option<ID2D1StrokeStyle>,
     text: IDWriteTextFormat,
     text_bold: IDWriteTextFormat,
@@ -253,6 +271,8 @@ impl Inner {
     }
 
     fn open(&mut self, entries: Vec<Entry>, x: i32, y: i32) {
+        self.theme = Theme::for_light(system::light_apps_theme());
+        ui::style_window(self.hwnd, self.theme.border);
         let widths: Vec<f32> = entries
             .iter()
             .map(|e| match e {
@@ -266,7 +286,6 @@ impl Inner {
         unsafe {
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, px, py, w, h, SWP_SHOWWINDOW);
             let _ = SetForegroundWindow(self.hwnd); // keys come here; clicking elsewhere deactivates it, and it closes
-            SetTimer(self.hwnd, 1, 16, None); // the light round the item under the mouse flows on
         }
         self.ensure_target(w as u32, h as u32);
         self.redraw();
@@ -274,7 +293,6 @@ impl Inner {
 
     fn hide_window(&self) {
         unsafe {
-            let _ = KillTimer(self.hwnd, 1);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
@@ -309,45 +327,50 @@ impl Inner {
         let props = D2D1_RENDER_TARGET_PROPERTIES { dpiX: 96.0, dpiY: 96.0, ..Default::default() }; // pixels
         let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES { hwnd: self.hwnd, pixelSize: size, presentOptions: D2D1_PRESENT_OPTIONS_NONE };
         self.rt = unsafe { self.d2d.CreateHwndRenderTarget(&props, &hp) }.ok();
-        self.stops = self.rt.as_ref().and_then(|rt| ui::glow_stops(rt));
     }
 
     fn paint(&mut self) {
         let Some(rt) = self.rt.clone() else { return };
-        let s = self.s;
+        let (s, t) = (self.s, self.theme);
         unsafe {
             rt.BeginDraw();
             rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            rt.Clear(Some(&color(BG)));
-            let brush = |c: u32| rt.CreateSolidColorBrush(&color(c), None).ok();
-            if let (Some(fg), Some(dis), Some(hov), Some(line)) = (brush(FG), brush(DISABLED), brush(SECONDARY), brush(BORDER)) {
+            rt.Clear(Some(&color(t.popover)));
+            let brush = |c: D2D1_COLOR_F| rt.CreateSolidColorBrush(&c, None).ok();
+            if let (Some(fg), Some(dis), Some(hov), Some(line), Some(ok_b), Some(dest), Some(dest_hov)) = (
+                brush(color(t.fg)),
+                brush(color(t.disabled)),
+                brush(color(t.accent)),
+                brush(color(t.border)),
+                brush(color(t.success_text)),
+                brush(color(t.destructive)),
+                brush(color_a(t.destructive, t.destructive_muted_alpha)),
+            ) {
                 for (i, (e, r)) in self.state.entries.iter().zip(&self.state.layout.rows).enumerate() {
                     match e {
                         Entry::Sep => {
                             let y = (r.y + r.h / 2.0).round() + 0.5;
                             rt.DrawLine(D2D_POINT_2F { x: 0.0, y }, D2D_POINT_2F { x: self.state.layout.w, y }, &line, 1.0, None);
                         }
-                        Entry::Item { label, checked, enabled, bold, ok, .. } => {
+                        Entry::Item { label, checked, enabled, bold, ok, destructive, .. } => {
                             if self.state.hover == Some(i) {
-                                rt.FillRoundedRectangle(&rounded(r, 4.0 * s), &hov);
-                                if let Some(st) = &self.stops {
-                                    ui::aura(&rt, st, r, 4.0 * s, 6, s);
-                                }
+                                rt.FillRoundedRectangle(&rounded(r, 4.0 * s), if *destructive { &dest_hov } else { &hov });
                             }
-                            let pen = if *enabled { &fg } else { &dis };
+                            let pen = if !*enabled {
+                                &dis
+                            } else if *destructive {
+                                &dest
+                            } else {
+                                &fg
+                            };
                             if *ok {
-                                if let Some(st) = &self.stops {
-                                    ui::glow_check(&rt, st, self.round.as_ref(), r.x + 16.0 * s, r.y + r.h / 2.0, 10.0 * s, s);
-                                }
+                                ui::check_mark(&rt, self.round.as_ref(), r.x + 16.0 * s, r.y + r.h / 2.0, 10.0 * s, 1.8 * s, &ok_b);
                             } else if *checked {
-                                let (cx, cy) = (r.x + 16.0 * s, r.y + r.h / 2.0);
-                                let p = |dx: f32, dy: f32| D2D_POINT_2F { x: cx + dx * s, y: cy + dy * s };
-                                rt.DrawLine(p(-4.5, 0.5), p(-1.5, 3.5), pen, 1.6 * s, None);
-                                rt.DrawLine(p(-1.5, 3.5), p(4.5, -3.5), pen, 1.6 * s, None);
+                                ui::check_mark(&rt, self.round.as_ref(), r.x + 16.0 * s, r.y + r.h / 2.0, 10.0 * s, 1.6 * s, pen);
                             }
-                            let t = R { x: r.x + 32.0 * s - 4.0 * s, w: r.w - 32.0 * s, ..*r };
-                            ui::text(&rt, label, if *bold { &self.text_bold } else { &self.text }, &t, pen);
+                            let tr = R { x: r.x + 32.0 * s - 4.0 * s, w: r.w - 32.0 * s, ..*r };
+                            ui::text(&rt, label, if *bold { &self.text_bold } else { &self.text }, &tr, pen);
                         }
                     }
                 }
@@ -370,14 +393,6 @@ unsafe extern "system" fn menu_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
-        WM_TIMER => {
-            with_inner(|m| {
-                if m.state.hover.is_some() {
-                    m.redraw();
-                }
-            });
-            LRESULT(0)
-        }
         WM_MOUSEMOVE => {
             let (x, y) = at();
             with_inner(|m| {
@@ -461,9 +476,10 @@ impl Menu {
             let text = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_NORMAL)?;
             let text_bold = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
             let round = ui::round_stroke(&d2d);
-            ui::style_window(hwnd);
+            let theme = Theme::for_light(system::light_apps_theme());
+            ui::style_window(hwnd, theme.border);
             MENU.with(|m| {
-                *m.borrow_mut() = Some(Inner { hwnd, owner, s, d2d, dw, rt: None, stops: None, round, text, text_bold, state: Interaction::default() });
+                *m.borrow_mut() = Some(Inner { hwnd, owner, s, theme, d2d, dw, rt: None, round, text, text_bold, state: Interaction::default() });
             });
             Some(Menu { hwnd })
         }

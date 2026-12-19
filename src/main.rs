@@ -17,7 +17,6 @@ mod bumps;
 mod coach;
 mod controller;
 mod desktops;
-mod glow;
 mod hold;
 mod hooks;
 mod layered;
@@ -326,6 +325,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         MSG_DESKTOP_CHANGED => {
             with(|a| a.ctrl.update_tray(&mut a.host));
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE => {
+            with(|a| a.host.badge_tick());
             LRESULT(0)
         }
         WM_CLOSE => {

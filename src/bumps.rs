@@ -13,7 +13,8 @@
 //! Drawn with Direct2D into two layered windows that clicks go through.
 
 use crate::layered::{DrawCtx, Layered};
-use crate::ui::{self, R};
+use crate::system;
+use crate::ui::{self, Theme, R};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -197,6 +198,25 @@ fn charge_stops(charge: f32) -> [(f32, f32); 7] {
     ]
 }
 
+/// EzDesign brand-red gradient along the drop: deep red at the pointed ends brightening to
+/// `--brand` `#E53935` through the middle.
+fn drop_brush(rt: &ID2D1RenderTarget, yc: f32, half: f32) -> Option<ID2D1LinearGradientBrush> {
+    let stops = [
+        D2D1_GRADIENT_STOP { position: 0.0, color: ui::color(0xB71C1C) },
+        D2D1_GRADIENT_STOP { position: 0.35, color: ui::color(ui::BRAND) },
+        D2D1_GRADIENT_STOP { position: 0.65, color: ui::color(ui::BRAND) },
+        D2D1_GRADIENT_STOP { position: 1.0, color: ui::color(0xB71C1C) },
+    ];
+    unsafe {
+        let coll = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+        let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: D2D_POINT_2F { x: 0.0, y: yc - half },
+            endPoint: D2D_POINT_2F { x: 0.0, y: yc + half },
+        };
+        rt.CreateLinearGradientBrush(&line, None, &coll).ok()
+    }
+}
+
 fn charge_brush(rt: &ID2D1RenderTarget, yc: f32, half: f32, charge: f32) -> Option<ID2D1LinearGradientBrush> {
     let reach = half * (charge + 0.35);
     let stops: Vec<D2D1_GRADIENT_STOP> = charge_stops(charge)
@@ -249,42 +269,46 @@ impl Bumps {
         let (half, thick) = drop_size(qq);
         let (half, thick) = (half * s, thick * s);
         let digits = self.digits.clone();
+        let theme = Theme::for_light(system::light_apps_theme());
         self.win[i].draw(|g: &DrawCtx<'_>| unsafe {
             let rt = g.rt;
             let base = g.base;
-            // the drop: the light flowing up it, in a haze of larger, fainter drops
-            if let Some(light) = ui::flow_brush(base, g.stops, edge, yc + 2.0 * half, 0.0, -4.0 * half) {
-                for j in (0..=6).rev() {
-                    let f = 1.0 - j as f32 / 7.0;
-                    light.SetOpacity(if j == 0 { 1.0 } else { 0.22 * f * f });
-                    if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 6.0 * HAZE * s) {
-                        rt.FillGeometry(&shape, &light, None);
+            // The drop: EzDesign red (#E53935) with soft blurry haze (4 passes, no continuous animation)
+            if let Some(red) = drop_brush(base, yc, half) {
+                for j in (0..=3).rev() {
+                    let f = 1.0 - j as f32 / 4.0;
+                    red.SetOpacity(if j == 0 { 1.0 } else { 0.24 * f * f });
+                    if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 3.0 * HAZE * s) {
+                        rt.FillGeometry(&shape, &red, None);
                     }
                 }
             }
-            // the charge: a soft white glow spreading from the middle out, in the drop's own shape
+            // The charge: soft blurry white spreading from the middle out, eating the red drop
             if charge > 0.0 {
                 if let Some(white) = charge_brush(base, yc, half, charge.min(1.0)) {
-                    for j in (0..=4).rev() {
-                        let f = 1.0 - j as f32 / 5.0;
-                        white.SetOpacity(if j == 0 { 1.0 } else { 0.3 * f * f });
-                        if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 4.0 * HAZE * s) {
+                    for j in (0..=2).rev() {
+                        let f = 1.0 - j as f32 / 3.0;
+                        white.SetOpacity(if j == 0 { 1.0 } else { 0.30 * f * f });
+                        if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 2.0 * HAZE * s) {
                             rt.FillGeometry(&shape, &white, None);
                         }
                     }
                 }
             }
-            // the tile with the desktop you'd land on
+            // The tile with the desktop you'd land on (EzDesign dark/light, crisp 1px border)
             let k = tile_in(q);
             if k > 0.0 {
                 let cs = 26.0 * s;
                 let cx = edge - sd * (thick + 14.0 * s + cs / 2.0 - (1.0 - k) * 10.0 * s);
                 let r = R { x: cx - cs / 2.0, y: yc - cs / 2.0, w: cs, h: cs };
-                ui::aura_faded(base, g.stops, &r, 7.0 * s, 5, s, k);
-                if let (Ok(bg), Ok(fg)) = (rt.CreateSolidColorBrush(&ui::color(ui::BG), None), rt.CreateSolidColorBrush(&ui::color(ui::FG), None)) {
-                    bg.SetOpacity(k);
-                    fg.SetOpacity(k);
+                let border_rgb = ui::blend(theme.input, ui::BRAND, charge.min(1.0));
+                if let (Ok(bg), Ok(bd), Ok(fg)) = (
+                    rt.CreateSolidColorBrush(&ui::color_a(theme.bg, k), None),
+                    rt.CreateSolidColorBrush(&ui::color_a(border_rgb, k), None),
+                    rt.CreateSolidColorBrush(&ui::color_a(theme.fg, k), None),
+                ) {
                     rt.FillRoundedRectangle(&ui::rounded(&r, 7.0 * s), &bg);
+                    rt.DrawRoundedRectangle(&ui::rounded(&r, 7.0 * s), &bd, 1.2 * s, None);
                     match (label, digits.as_ref()) {
                         (Some(n), Some(f)) => ui::text(base, &n.to_string(), f, &R { y: r.y - 0.5 * s, ..r }, &fg),
                         _ => {

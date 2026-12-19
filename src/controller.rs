@@ -308,7 +308,7 @@ impl<A: Adapter> AppController<A> {
         } else {
             Entry::item(M_STARTUP, "Start with Windows").checked(host.startup_on())
         });
-        e.extend([Entry::item(M_HELP, "Help"), Entry::Sep, Entry::item(M_RESTART, "Restart"), Entry::item(M_EXIT, "Exit")]);
+        e.extend([Entry::item(M_HELP, "Help"), Entry::Sep, Entry::item(M_RESTART, "Restart"), Entry::item(M_EXIT, "Exit").destructive(true)]);
         e
     }
 

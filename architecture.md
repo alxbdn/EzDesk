@@ -30,11 +30,11 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 - `hold.rs`: `HoldSession<O: WinOps, B: BumpSurface>` owns the full hold-and-carry lifecycle — title-bar/drag qualification (`Win32Ops`), gesture timing, `EdgeState` proximity/drops, desktop switches, and drop-focus restoration — behind `WinOps` and `BumpSurface`. Never mutates other apps' window borders.
 - `bumps.rs`: separates pure edge proximity, availability, bounce, hit-test, and destination-tile logic (`EdgeState` / `EdgeDraw`) from the Direct2D layered renderer (`Bumps`, implementing `BumpSurface`).
 - `desktops.rs`: `Desktops<A: Adapter>` owns adapter selection (`bootstrap`), child-process `--probe` dispatch, shared `Ctrl+Win` animated slides, and desktop/window operations over `NativeAdapter` (`native.rs`, `vendor/winvd` on Windows 11 24H2+) and `VdaAdapter` (`vda.rs`, DLLs on older Windows).
-- `menu.rs`: self-contained dark zinc Direct2D popup menu (`Menu`) owning its Win32 window class, `menu_proc`, in-process keyboard/mouse `Interaction` state machine, and `WM_MENU_SELECT` notification to the owner window.
-- `coach.rs`: `CoachCore<U: SettingsUi>` drives Windows 11 Settings discovery, expander walking, focus-loss hiding, and completion fade behind the `SettingsUi` seam (`WinSettingsUi` uses COM UI Automation, Registry, and `Layered`).
-- `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D rolling numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`).
+- `menu.rs`: self-contained EzDesign Light/Dark Direct2D popup menu (`Menu`) owning its Win32 window class, `menu_proc`, in-process keyboard/mouse `Interaction` state machine, green `--success-text` status checks, `--destructive` Exit item, and `WM_MENU_SELECT` notification to the owner window.
+- `coach.rs`: `CoachCore<U: SettingsUi>` drives Windows 11 Settings discovery, expander walking, focus-loss hiding, and completion fade behind the `SettingsUi` seam (`WinSettingsUi` draws a crisp 2 px `#E53935` frame and `#16A34A` confirmation badge on `Layered`).
+- `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`, following the Windows taskbar Light/Dark theme with an `#E53935` brand underline).
 - `hooks.rs`: dedicated `WH_MOUSE_LL` thread (taskbar wheel outside `TrayNotifyWnd` + non-blocking primary button press) plus `SetWinEventHook` for `EVENT_SYSTEM_MOVESIZESTART`/`END`. Never installs a keyboard hook.
-- `layered.rs`, `glow.rs`, `ui.rs`, `system.rs`, `win.rs`: offscreen Direct2D premultiplied `Surface` and encapsulated `Layered` window (`draw`, `resize`, `present`, `hide`, `Drop`), `glow` palette, dark zinc theme + shared stroke helpers, INI settings, single-pass `tray_icon_status`, startup/MSIX/admin helpers, and Win32 utilities.
+- `layered.rs`, `ui.rs`, `system.rs`, `win.rs`: offscreen Direct2D premultiplied `Surface` and encapsulated `Layered` window (`draw`, `resize`, `present`, `hide`, `Drop`), EzDesign Light/Dark `Theme` tokens + shared Direct2D helpers, INI settings, Windows theme queries, single-pass `tray_icon_status`, startup/MSIX/admin helpers, and Win32 utilities.
 - `.github/scripts/build.rs`: embeds `brand/ezdesk.ico` and version metadata into `EzDesk.exe` via `rc.exe` and `Cargo.toml`'s version.
 
 ## Data flow
@@ -56,6 +56,6 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 
 | Layer | Where | Run with |
 |-------|-------|----------|
-| Rust unit tests (`controller`, `hold`, `desktops`, `glow`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`) | `#[cfg(test)]` modules next to the code | `cargo test` |
+| Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`) | `#[cfg(test)]` modules next to the code | `cargo test` |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
 | Packaging verification | `.github/workflows/release.yml` (release build, zip contents, `/` separators, EXE version info, MSIX manifest) | Run in GitHub Actions |
