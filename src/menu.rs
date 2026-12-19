@@ -1,6 +1,6 @@
-//! EzDesk's menus (the tray icon's right-click, a mini-dock card's), in the same look as the
-//! mini-dock: shadcn/ui's dropdown menu in its dark "zinc" theme, a check for the options that are
-//! on, greyed items that can't be used, and EzDesk's flowing light round the item under the mouse.
+//! EzDesk's tray icon menu: shadcn/ui's dropdown menu in its dark "zinc" theme, a check for the
+//! options that are on, greyed items that can't be used, and EzDesk's flowing light round the item
+//! under the mouse.
 //! Keyboard: ↑ ↓ to move, Enter to choose, Esc to close; clicking anywhere else closes it.
 //!
 //! `layout`, `hit`, `next` and `place` are pure (and tested); `Menu` owns the window and draws it.
@@ -128,8 +128,6 @@ pub struct Menu {
     pub layout: Layout,
     pub hover: Option<usize>,
     pub shown: bool,
-    /// What it's for: -1 the tray icon, else the mini-dock card of that desktop.
-    pub tag: i32,
 }
 
 impl Menu {
@@ -141,7 +139,7 @@ impl Menu {
             let text = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_NORMAL)?;
             let text_bold = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
             ui::style_window(hwnd);
-            Some(Menu { hwnd, s, d2d, dw, rt: None, stops: None, text, text_bold, entries: vec![], layout: Layout::default(), hover: None, shown: false, tag: -1 })
+            Some(Menu { hwnd, s, d2d, dw, rt: None, stops: None, text, text_bold, entries: vec![], layout: Layout::default(), hover: None, shown: false })
         }
     }
 
@@ -158,7 +156,7 @@ impl Menu {
     }
 
     /// Opens it at the cursor (x, y), in front, with the keyboard.
-    pub fn open(&mut self, entries: Vec<Entry>, x: i32, y: i32, tag: i32) {
+    pub fn open(&mut self, entries: Vec<Entry>, x: i32, y: i32) {
         let widths: Vec<f32> = entries
             .iter()
             .map(|e| match e {
@@ -169,7 +167,6 @@ impl Menu {
         self.layout = layout(&entries, &widths, self.s);
         self.entries = entries;
         self.hover = None;
-        self.tag = tag;
         let (w, h) = (self.layout.w as i32, self.layout.h as i32);
         let (px, py) = place(w, h, x, y, win::work_area_at(x, y));
         unsafe {

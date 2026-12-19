@@ -25,7 +25,6 @@ mod hold;
 mod hooks;
 mod layered;
 mod menu;
-mod minidock;
 mod system;
 mod tray;
 mod ui;
@@ -35,7 +34,6 @@ mod win;
 
 use bumps::Bumps;
 use menu::Entry;
-use minidock::{Dock, DockData, Hit};
 use desktops::Desktops;
 use held::{HeldWindow, WinOps};
 use hold::{Frame, HoldGesture, Intent, Phase};
@@ -47,7 +45,7 @@ use desktops::Adapter;
 use native::NativeAdapter;
 use vda::VdaAdapter;
 use win::{pcw, wide};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -64,15 +62,8 @@ const T_CHECK_TRAY: usize = 4;
 const T_WELCOME: usize = 5;
 const T_OFFER: usize = 6;
 const T_WARM: usize = 7;
-const T_DOCK: usize = 8;
-const T_DOCK_REFRESH: usize = 9;
 const T_COACH: usize = 10;
 
-// The mini-dock's right-click menu
-const D_RENAME: usize = 101;
-const D_BACKGROUND: usize = 102;
-const D_CLOSE: usize = 103;
-const WM_RENAME_DONE: u32 = WM_APP + 11; // wParam 1: keep the new name, 0: drop it
 const WM_MOUSELEAVE_: u32 = 0x02A3; // WM_MOUSELEAVE (not in the bindings this module imports)
 const WM_CLOSE_MENU: u32 = WM_APP + 12;
 
@@ -144,12 +135,6 @@ struct App {
     badge: Option<badge::Badge>, // the tray number, drawn live (None: the .ico files)
     badge_busy: bool,
     taskbar_created: u32,
-    dock: Option<Dock>,
-    dock_anchor: RECT, // the tray icon, when the dock opened
-    dock_left: u64, // when the mouse left the icon and the dock (0: it's on them)
-    dock_menu: bool,
-    edit: HWND, // the mini-dock's rename field
-    edit_brush: windows::Win32::Graphics::Gdi::HBRUSH,
     menu: Option<menu::Menu>,
     coach: Option<coach::Coach>, // lighting up an option in Settings
 }
@@ -190,7 +175,6 @@ impl App {
     fn update_tray(&mut self) {
         if self.desk.broken() {
             self.stop(T_TRAY); // incompatible DLL: stop polling, the menu keeps working
-            self.tray.set_rich(false); // no mini-dock: the plain tooltip says why
             self.tray.set_tip(&format!("EzDesk: not compatible with this Windows (build {})", self.build));
             return;
         }
@@ -198,7 +182,6 @@ impl App {
         if i < 0 || c <= 0 {
             // virtual desktops not reachable (yet)
             self.failures += 1;
-            self.tray.set_rich(false);
             self.tray.set_tip("EzDesk: waiting for Windows virtual desktops…");
             self.timer(T_TRAY, (1000 * 2u32.pow(self.failures.min(4))).min(10_000)); // back off: 2 s … 10 s
             if self.failures == 6 && !self.warned {
@@ -211,7 +194,6 @@ impl App {
             // first success: listen for switches, poll as a safety net
             self.connected = true;
             self.failures = 0;
-            self.tray.set_rich(true); // hovering the number shows the mini-dock
             self.desk.listen(win::id(self.hwnd), MSG_DESKTOP_CHANGED);
             self.timer(T_TRAY, 1000);
         }
@@ -234,167 +216,14 @@ impl App {
             Some(n) => format!("Desktop {} of {c} — {n}", i + 1),
             None => format!("Desktop {} of {c}", i + 1),
         };
-        self.tray.set_tip(&tip); // read by screen readers; on screen, the mini-dock says it
-        if self.dock.as_ref().is_some_and(|d| d.shown) {
-            self.dock_refresh();
-        }
+        self.tray.set_tip(&tip);
     }
 
-    // ---- The mini-dock: hovering the number ----
-
-    /// What the mini-dock shows, for the screen at (ax, ay).
-    fn dock_data(&self, ax: i32, ay: i32) -> Option<DockData> {
-        let (cur, count) = (self.desk.current(), self.desk.count());
-        if cur < 0 || count <= 0 {
-            return None;
-        }
-        let dock = self.dock.as_ref().map(|d| d.hwnd).unwrap_or_default();
-        let mut windows: Vec<(isize, i32)> = vec![];
-        for h in win::top_level_windows().into_iter().rev() {
-            // bottom-most first: the ones on top are drawn last, over them
-            if h == dock || h == self.hwnd || !win::is_real_window(h) || win::cloaked_by_app(h) {
-                continue;
-            }
-            let d = self.desk.window_desktop(win::id(h));
-            if d >= 0 && d < count {
-                windows.push((win::id(h), d));
-            }
-        }
-        let can_manage = self.desk.can_manage();
-        Some(DockData {
-            labels: (0..count).map(|i| self.desk.label(i)).collect(),
-            current: cur,
-            can_close: can_manage && count > 1,
-            can_reorder: self.desk.can_reorder(),
-            with_new: true,
-            walls: (0..count).map(|i| self.desk.wallpaper(i)).collect(),
-            windows,
-            screen: win::monitor_at(ax, ay),
-        })
-    }
-
-    /// Opens it next to the icon: where Windows says the icon is (in the taskbar, or in the ^
-    /// panel), else round the cursor, which is on it.
-    fn dock_open(&mut self) {
-        if !self.connected || self.desk.broken() || self.hold.phase != Phase::Idle {
-            return;
-        }
-        let icon = self.tray.rect().filter(|r| r.right > r.left).unwrap_or_else(|| {
-            let (x, y) = win::cursor();
-            RECT { left: x - 8, top: y - 8, right: x + 8, bottom: y + 8 }
-        });
-        let Some(data) = self.dock_data((icon.left + icon.right) / 2, (icon.top + icon.bottom) / 2) else { return };
-        self.dock_anchor = icon;
-        self.dock_left = 0;
-        if let Some(d) = self.dock.as_mut() {
-            d.show(data, icon);
-            self.timer(T_DOCK, 16);
-        }
-    }
-
-    fn dock_refresh(&mut self) {
-        let icon = self.dock_anchor;
-        if let Some(data) = self.dock_data((icon.left + icon.right) / 2, (icon.top + icon.bottom) / 2) {
-            if let Some(d) = self.dock.as_mut().filter(|d| d.shown) {
-                d.show(data, icon);
-            }
-        }
-    }
-
-    fn dock_hide(&mut self) {
-        self.stop(T_DOCK);
-        if let Some(d) = self.dock.as_mut() {
-            if d.renaming.is_some() {
-                unsafe {
-                    let _ = ShowWindow(self.edit, SW_HIDE);
-                }
-            }
-            d.hide();
-        }
-    }
-
-    /// Every 16 ms while it's open: the light round what's under the mouse flows on; and the dock
-    /// stays while the mouse is on the icon, the dock, or between them (or while renaming, or its
-    /// menu is open), and goes 0.3 s after it left.
-    fn dock_tick(&mut self) {
-        let Some(d) = self.dock.as_ref() else { return };
-        if !d.shown {
-            return self.stop(T_DOCK);
-        }
-        if d.hover != Hit::None || d.drag.is_some_and(|g| g.active) {
-            d.redraw(); // only then: nothing moves otherwise
-        }
-        let now = win::now();
-        if d.renaming.is_some() || self.dock_menu || d.drag.is_some() {
-            self.dock_left = 0;
-            return;
-        }
+    /// Opens the tray icon's menu at the cursor.
+    fn menu_open(&mut self, entries: Vec<Entry>) {
         let (x, y) = win::cursor();
-        let m = (12.0 * win::scale()) as i32;
-        let mut r = d.screen_rect();
-        if let Some(i) = self.tray.rect() {
-            r = RECT { left: r.left.min(i.left), top: r.top.min(i.top), right: r.right.max(i.right), bottom: r.bottom.max(i.bottom) };
-        }
-        let inside = x >= r.left - m && x < r.right + m && y >= r.top - m && y < r.bottom + m;
-        if inside {
-            self.dock_left = 0;
-        } else if self.dock_left == 0 {
-            self.dock_left = now;
-        } else if now.saturating_sub(self.dock_left) >= 300 {
-            self.dock_hide();
-        }
-    }
-
-    /// A click in the dock: go to that desktop, close it, or make a new one.
-    fn dock_click(&mut self, hit: Hit) {
-        if self.dock.as_ref().is_some_and(|d| d.renaming.is_some()) {
-            return;
-        }
-        match hit {
-            Hit::Card(i) => {
-                self.dock_hide();
-                self.desk.go_to(i);
-            }
-            Hit::Close(i) => {
-                if self.desk.remove(i) {
-                    self.timer(T_DOCK_REFRESH, 250);
-                }
-            }
-            Hit::New => {
-                if self.desk.create() {
-                    self.timer(T_DOCK_REFRESH, 250); // made without going there: the dock shows it
-                } else {
-                    self.dock_hide(); // Windows 10: made by going there
-                }
-            }
-            Hit::None => {}
-        }
-    }
-
-    /// A card dropped at another place: that desktop moves there.
-    fn dock_reorder(&mut self, from: i32, to: i32) {
-        if self.desk.move_desktop(from, to) {
-            self.timer(T_DOCK_REFRESH, 200);
-        }
-    }
-
-    /// The right-click menu of desktop i's card.
-    fn dock_menu_entries(&self, i: i32) -> Vec<Entry> {
-        let can_close = self.dock.as_ref().is_some_and(|d| d.can_close);
-        vec![
-            Entry::item(D_RENAME, "Rename").enabled(self.desk.can_manage()),
-            Entry::item(D_BACKGROUND, "Choose background…"),
-            Entry::Sep,
-            Entry::item(D_CLOSE, "Close desktop").enabled(can_close && i >= 0),
-        ]
-    }
-
-    /// Opens a menu at the cursor; tag -1: the tray icon's, else the mini-dock card of that desktop.
-    fn menu_open(&mut self, entries: Vec<Entry>, tag: i32) {
-        let (x, y) = win::cursor();
-        self.dock_menu = tag >= 0; // the dock stays open under its card's menu
         if let Some(m) = self.menu.as_mut() {
-            m.open(entries, x, y, tag);
+            m.open(entries, x, y);
         }
     }
 
@@ -402,97 +231,13 @@ impl App {
         if let Some(m) = self.menu.as_mut() {
             m.close();
         }
-        self.dock_menu = false;
     }
 
     /// Item i of the open menu was chosen.
     fn menu_chosen(&mut self, i: usize) {
-        let Some((id, tag)) = self.menu.as_ref().and_then(|m| m.id_of(i).map(|id| (id, m.tag))) else { return };
+        let Some(id) = self.menu.as_ref().and_then(|m| m.id_of(i)) else { return };
         self.menu_close();
-        if tag < 0 {
-            self.command(id);
-        } else {
-            self.dock_command(id, tag);
-        }
-    }
-
-    fn dock_command(&mut self, cmd: usize, i: i32) {
-        match cmd {
-            D_RENAME => self.rename_start(i),
-            D_BACKGROUND => {
-                self.dock_hide();
-                self.desk.go_to(i); // Settings sets the background of the desktop you're on
-                system::open("ms-settings:personalization-background");
-            }
-            D_CLOSE => self.dock_click(Hit::Close(i)),
-            _ => {}
-        }
-    }
-
-    // ---- Renaming, in the card's label (an edit control in shadcn's input look) ----
-
-    fn rename_start(&mut self, i: i32) {
-        let s = win::scale() as f32;
-        let Some(d) = self.dock.as_mut() else { return };
-        let Some(c) = d.layout.cards.iter().find(|c| c.target == i).copied() else { return };
-        unsafe {
-            if self.edit.is_invalid() {
-                let inst = GetModuleHandleW(None).unwrap_or_default();
-                self.edit = CreateWindowExW(
-                    WINDOW_EX_STYLE(0),
-                    windows::core::w!("EDIT"),
-                    None,
-                    WS_CHILD | WINDOW_STYLE(0x80), // ES_AUTOHSCROLL
-                    0,
-                    0,
-                    0,
-                    0,
-                    d.hwnd,
-                    None,
-                    inst,
-                    None,
-                )
-                .unwrap_or_default();
-                let font = windows::Win32::Graphics::Gdi::CreateFontW(
-                    -(13.0 * s) as i32, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 5, 0, windows::core::w!("Segoe UI Variable Text"),
-                ); // CLEARTYPE_QUALITY
-                SendMessageW(self.edit, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
-                let _ = windows::Win32::UI::Shell::SetWindowSubclass(self.edit, Some(edit_proc), 1, 0);
-            }
-            let r = c.label;
-            let _ = SetWindowPos(
-                self.edit,
-                None,
-                (r.x + 8.0 * s) as i32,
-                (r.y + 7.0 * s) as i32,
-                (r.w - 16.0 * s) as i32,
-                (r.h - 14.0 * s) as i32,
-                SWP_NOZORDER | SWP_SHOWWINDOW,
-            );
-            let name = wide(d.labels.get(i as usize).map(|s| s.as_str()).unwrap_or(""));
-            let _ = SetWindowTextW(self.edit, pcw(&name));
-            d.renaming = Some(i);
-            d.redraw();
-            let _ = SetForegroundWindow(d.hwnd);
-            let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(self.edit);
-            SendMessageW(self.edit, 0xB1, WPARAM(0), LPARAM(-1)); // EM_SETSEL: all of it
-        }
-    }
-
-    fn rename_done(&mut self, keep: bool) {
-        let Some(i) = self.dock.as_mut().and_then(|d| d.renaming.take()) else { return };
-        if keep {
-            let mut buf = [0u16; 256];
-            let n = unsafe { GetWindowTextW(self.edit, &mut buf) } as usize;
-            self.desk.rename(i, &String::from_utf16_lossy(&buf[..n]));
-        }
-        unsafe {
-            let _ = ShowWindow(self.edit, SW_HIDE);
-        }
-        if let Some(d) = self.dock.as_ref() {
-            d.redraw();
-        }
-        self.timer(T_DOCK_REFRESH, 150); // the new name
+        self.command(id);
     }
 
     /// The tray number's next frame. It's still, except while it rolls: frames come every
@@ -795,7 +540,6 @@ impl App {
         }
         self.held.release();
         self.bumps.hide();
-        self.dock_hide();
         self.tray.remove();
     }
 }
@@ -834,11 +578,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     a.stop(T_WARM);
                     a.bumps.warm(); // making the bumps' shapes takes a moment: done ahead of time
                 }
-                T_DOCK => a.dock_tick(),
-                T_DOCK_REFRESH => {
-                    a.stop(T_DOCK_REFRESH);
-                    a.dock_refresh();
-                }
                 T_COACH => {
                     if !a.coach.as_mut().is_some_and(|c| c.tick()) {
                         a.coach = None; // its light is gone
@@ -849,27 +588,15 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             });
             LRESULT(0)
         }
-        WM_RENAME_DONE => {
-            let keep = wp.0 == 1;
-            with(|a| a.rename_done(keep));
-            LRESULT(0)
-        }
         tray::WM_TRAY => {
-            // version 4: the event in lParam's low word (wParam's anchor point isn't used: it's off
-            // for an icon in the ^ panel; the dock asks where the icon is)
             match lp.0 as u32 & 0xFFFF {
-                tray::POPUP_OPEN => {
-                    with(|a| a.dock_open());
-                }
                 WM_LBUTTONUP => {
-                    with(|a| a.dock_hide());
                     win::press(&[VK_LWIN, VK_TAB]); // Task View
                 }
                 WM_CONTEXTMENU => {
                     with(|a| {
-                        a.dock_hide();
                         let e = a.menu_entries();
-                        a.menu_open(e, -1);
+                        a.menu_open(e);
                     });
                 }
                 tray::BALLOON_CLICK => {
@@ -926,129 +653,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             DefWindowProcW(h, msg, wp, lp)
         }
-    }
-}
-
-/// The mini-dock's window: it draws, follows the mouse, and takes clicks.
-unsafe extern "system" fn dock_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    let at = || ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32);
-    let hit_at = |x: f32, y: f32| with(|a| a.dock.as_ref().map(|d| minidock::hit(&d.layout, x, y, d.can_close))).flatten().unwrap_or(Hit::None);
-    match msg {
-        WM_PAINT => {
-            let mut ps = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
-            windows::Win32::Graphics::Gdi::BeginPaint(h, &mut ps);
-            with(|a| {
-                if let Some(d) = a.dock.as_mut() {
-                    d.paint();
-                }
-            });
-            let _ = windows::Win32::Graphics::Gdi::EndPaint(h, &ps);
-            LRESULT(0)
-        }
-        WM_ERASEBKGND => LRESULT(1), // Direct2D paints it all
-        WM_MOUSEACTIVATE => {
-            // not activated by a click (the window you were in keeps the focus), unless renaming
-            let renaming = with(|a| a.dock.as_ref().is_some_and(|d| d.renaming.is_some())).unwrap_or(false);
-            LRESULT(if renaming { 1 } else { 3 }) // MA_ACTIVATE / MA_NOACTIVATE
-        }
-        WM_MOUSEMOVE => {
-            let (x, y) = at();
-            let hit = hit_at(x, y);
-            with(|a| {
-                if let Some(d) = a.dock.as_mut() {
-                    if d.drag.is_some() {
-                        d.drag_to(x); // a card follows the mouse
-                    } else {
-                        d.set_hover(hit);
-                    }
-                }
-            });
-            let mut tme = windows::Win32::UI::Input::KeyboardAndMouse::TRACKMOUSEEVENT {
-                cbSize: std::mem::size_of::<windows::Win32::UI::Input::KeyboardAndMouse::TRACKMOUSEEVENT>() as u32,
-                dwFlags: windows::Win32::UI::Input::KeyboardAndMouse::TME_LEAVE,
-                hwndTrack: h,
-                dwHoverTime: 0,
-            };
-            let _ = windows::Win32::UI::Input::KeyboardAndMouse::TrackMouseEvent(&mut tme);
-            LRESULT(0)
-        }
-        WM_MOUSELEAVE_ => {
-            with(|a| {
-                if let Some(d) = a.dock.as_mut() {
-                    d.set_hover(Hit::None);
-                }
-            });
-            LRESULT(0)
-        }
-        WM_LBUTTONDOWN => {
-            let (x, y) = at();
-            if let Hit::Card(i) = hit_at(x, y) {
-                // maybe a click, maybe the start of a drag to reorder
-                with(|a| {
-                    if let Some(d) = a.dock.as_mut().filter(|d| d.renaming.is_none()) {
-                        d.press(i, x);
-                    }
-                });
-                let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(h);
-            }
-            LRESULT(0)
-        }
-        WM_LBUTTONUP => {
-            let (x, y) = at();
-            let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
-            let hit = hit_at(x, y);
-            with(|a| {
-                let dragged = a.dock.as_mut().and_then(|d| {
-                    let was = d.drag.is_some_and(|g| g.active);
-                    let moved = d.release();
-                    was.then_some(moved)
-                });
-                match dragged {
-                    Some(Some((from, to))) => a.dock_reorder(from, to),
-                    Some(None) => {} // dragged, then put back where it was
-                    None => a.dock_click(hit),
-                }
-            });
-            LRESULT(0)
-        }
-        WM_RBUTTONUP => {
-            let (x, y) = at();
-            let target = match hit_at(x, y) {
-                Hit::Card(i) | Hit::Close(i) => i,
-                _ => return LRESULT(0),
-            };
-            with(|a| {
-                let e = a.dock_menu_entries(target);
-                a.menu_open(e, target);
-            });
-            LRESULT(0)
-        }
-        WM_CTLCOLOREDIT => {
-            // the rename field, in the dock's colours
-            let dc = windows::Win32::Graphics::Gdi::HDC(wp.0 as *mut _);
-            windows::Win32::Graphics::Gdi::SetTextColor(dc, windows::Win32::Foundation::COLORREF(0x00FA_FAFA));
-            windows::Win32::Graphics::Gdi::SetBkColor(dc, windows::Win32::Foundation::COLORREF(0x001B_1818)); // #18181B, as BGR
-            let brush = with(|a| a.edit_brush).unwrap_or_default();
-            LRESULT(brush.0 as isize)
-        }
-        _ => DefWindowProcW(h, msg, wp, lp),
-    }
-}
-
-/// The rename field: Enter keeps the new name, Esc drops it, clicking elsewhere keeps it.
-unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
-    let parent = GetParent(h).unwrap_or_default();
-    match msg {
-        WM_KEYDOWN if wp.0 == 0x0D || wp.0 == 0x1B => {
-            let _ = PostMessageW(parent, WM_RENAME_DONE, WPARAM((wp.0 == 0x0D) as usize), LPARAM(0)); // VK_RETURN / VK_ESCAPE
-            LRESULT(0)
-        }
-        WM_CHAR if wp.0 == 0x0D || wp.0 == 0x1B => LRESULT(0), // no beep
-        WM_KILLFOCUS => {
-            let _ = PostMessageW(parent, WM_RENAME_DONE, WPARAM(1), LPARAM(0));
-            windows::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp)
-        }
-        _ => windows::Win32::UI::Shell::DefSubclassProc(h, msg, wp, lp),
     }
 }
 
@@ -1241,23 +845,7 @@ fn main() {
         }
     }
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
-    // The mini-dock's window: on top, not in the taskbar, not activated by a click.
-    let dock = unsafe {
-        let inst = GetModuleHandleW(None).unwrap_or_default();
-        let dc = wide("EzDeskDock");
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(dock_proc),
-            hInstance: inst.into(),
-            lpszClassName: pcw(&dc),
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            ..Default::default()
-        };
-        RegisterClassW(&wc);
-        CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, pcw(&dc), None, WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, None, None, inst, None)
-            .ok()
-            .and_then(|h| Dock::new(h, win::scale() as f32))
-    };
-    // The menus' window (the tray icon's, a dock card's): on top, not in the taskbar.
+    // The tray icon's right-click menu: on top, not in the taskbar.
     let menu = unsafe {
         let inst = GetModuleHandleW(None).unwrap_or_default();
         let mc = wide("EzDeskMenu");
@@ -1273,9 +861,6 @@ fn main() {
             .ok()
             .and_then(|h| menu::Menu::new(h, win::scale() as f32))
     };
-    if dock.is_none() {
-        win::log("no mini-dock (Direct2D unavailable)");
-    }
     let app = App {
         hwnd,
         desk: Desktops::new(adapter),
@@ -1300,12 +885,6 @@ fn main() {
         badge: badge::Badge::new(),
         badge_busy: false,
         taskbar_created,
-        dock,
-        dock_anchor: RECT::default(),
-        dock_left: 0,
-        dock_menu: false,
-        edit: HWND::default(),
-        edit_brush: unsafe { windows::Win32::Graphics::Gdi::CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x001B_1818)) },
         menu,
         coach: None,
     };

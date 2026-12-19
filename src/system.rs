@@ -100,35 +100,6 @@ fn reg_delete(sub: &str, name: &str) {
     }
 }
 
-/// A GUID as the registry stores it (16 bytes) → "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}".
-pub fn guid_from_bytes(b: &[u8]) -> String {
-    format!(
-        "{{{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
-        b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]
-    )
-}
-
-/// Desktop i's wallpaper (Windows 11 gives each desktop its own), else the current one.
-pub fn desktop_wallpaper(i: i32) -> Option<String> {
-    const VD: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops";
-    let exists = |p: &String| !p.is_empty() && std::path::Path::new(p).exists();
-    let (s, n) = (wide(VD), wide("VirtualDesktopIDs"));
-    let mut ids = vec![0u8; 16 * 64];
-    let mut size = ids.len() as u32;
-    let ok = unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, pcw(&s), pcw(&n), windows::Win32::System::Registry::RRF_RT_REG_BINARY, None, Some(ids.as_mut_ptr() as *mut _), Some(&mut size))
-    }
-    .is_ok();
-    let own = (ok && i >= 0 && (i as u32 + 1) * 16 <= size)
-        .then(|| guid_from_bytes(&ids[i as usize * 16..i as usize * 16 + 16]))
-        .and_then(|g| reg_string(HKEY_CURRENT_USER, &format!(r"{VD}\Desktops\{g}"), "Wallpaper"))
-        .filter(exists);
-    own.or_else(|| reg_string(HKEY_CURRENT_USER, r"Control Panel\Desktop", "WallPaper").filter(exists)).or_else(|| {
-        let t = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
-        t.exists().then(|| t.to_string_lossy().into_owned())
-    })
-}
-
 /// This Windows' build number (22000+ is Windows 11).
 pub fn windows_build() -> u32 {
     reg_string(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
@@ -285,15 +256,6 @@ fn expand_known_folder(path: &str) -> String {
 }
 
 /// The Settings page where a hidden tray icon is turned on.
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn guid_as_the_registry_stores_it() {
-        let b = [0x78, 0x56, 0x34, 0x12, 0xBC, 0x9A, 0xF0, 0xDE, 1, 2, 3, 4, 5, 6, 7, 8];
-        assert_eq!(super::guid_from_bytes(&b), "{12345678-9ABC-DEF0-0102-030405060708}");
-    }
-}
-
 pub fn open_tray_icon_settings(build: u32) {
     if build >= 22000 {
         open("ms-settings:taskbar"); // Windows 11: Taskbar > Other system tray icons

@@ -1,0 +1,49 @@
+# EzDesk
+
+## Code
+
+- Keep EzDesk local and offline: no telemetry, no analytics, no account, and no runtime network calls (only **Help** opens the GitHub README in the user's browser; `build-release.ps1` and `admin/install.ps1` download pinned SHA-256-verified DLLs only at build/install time).
+- Keep EzDesk mouse-only: avoid keyboard shortcuts and never install a global keyboard hook (`WH_KEYBOARD_LL`), which antivirus tools flag as a keylogger. Use `WH_MOUSE_LL` on its own thread, `SetWinEventHook`, and `vendor/winvd` / `VirtualDesktopAccessor` instead.
+- Preserve `src/main.rs` startup order: create the main window, message filters, and tray icon before probing virtual-desktop adapters or installing hooks, so the app stays responsive and exitable even when Windows virtual desktops are unavailable.
+- Probe virtual-desktop adapters (`--probe native` / `--probe dll`) in a child process before using them in-process so incompatible Windows builds degrade cleanly instead of crashing.
+- Keep domain logic (`hold.rs`, `desktops.rs`, `held.rs`, `menu.rs`, `coach.rs`, `tray.rs`, `glow.rs`) pure or behind trait seams (`Adapter`, `WinOps`) so `cargo test` runs headless without touching real desktops or windows.
+- Restore every temporary modification to another app's window (pin state, `DWMWA_BORDER_COLOR`) on drop and in `App::shut_down`.
+- Embed icon and version metadata into every shipped `EzDesk.exe` (`build.rs`, enforced with `EZDESK_REQUIRE_RESOURCES=1`), and SHA-256-verify downloaded DLLs in `build-release.ps1` and `admin/install.ps1`.
+- Write clear names; keep comments concise and focused on Win32 invariants or non-obvious behavior.
+
+## UI
+
+- Follow the `ez-design` skill for icons, branding, and visual assets where applicable.
+- For a new interaction (drag, edge drop, tray behavior), agree on a mockup or a two-line spec before coding it.
+
+## Workflow
+
+- Write commits, PR titles, PR descriptions, branch names, and docs in English.
+- Branch from `origin/main`, include an automated regression test (`cargo test`), and open one focused PR per change.
+- Keep session links (`claude.ai/code/session_...`) and `Claude-Session:` lines out of commits, PRs, issues, and comments.
+- Merge your own PR once every check is green, it has no conflicts, and no reviewer requested changes. Wait for all running checks to finish before merging.
+- State in the PR body whether the change was tested on Windows. Never skip or disable a test to get green.
+- Delete a branch (local and remote) once its PR merges so only `main` and the active work branch exist.
+- Sign commits with `git commit -s` and end each commit message with the trailer of the agent that wrote it, so GitHub shows its avatar next to the author. The email picks the avatar; the name can be your short model name:
+  - Claude: `Co-Authored-By: Claude <noreply@anthropic.com>` (GitHub account `claude`).
+  - Codex or GPT: `Co-Authored-By: Codex <noreply@openai.com>` (GitHub account `codex`).
+  - Antigravity or Gemini: Google has no GitHub account for it, so add no trailer. `noreply@google.com` and `antigravity@google.com` belong to unrelated GitHub users. Name the agent in the PR body instead.
+- Keep these trailers in the squash commit message when you merge, and sign the PR body with your short model name alongside the human author.
+- Run the local checks before opening or updating a PR:
+  - `cargo test`
+  - `cargo clippy --all-targets -- -D warnings`
+  - `powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 0.0.1` when changing packaging, icons, or bundled files.
+
+## Releases
+
+- Never start a release (tag push or release workflow) without Alex's go-ahead.
+- Add `docs/release-notes/vX.Y.Z.md` on `main` before releasing.
+- Write user-facing English notes from PRs merged since the last tag in STE style (`ste-writing-style` skill: <=25-word active-voice sentences in simple tenses, lists for 3+ items).
+- Layout: `## What's new in X.Y.Z`, then `### New`, `### Improvements`, `### Fixes`, `### Under the hood` as needed.
+
+## References
+
+- **Architecture, modules, adapters, packaging, and tests**: read `architecture.md`.
+- **Contribution workflow, test policy, and DCO**: read `.github/CONTRIBUTING.md`.
+- **Vulnerability reporting and security design**: read `.github/SECURITY.md`.
+- **Maintainers, decisions, and continuity**: read `.github/GOVERNANCE.md`.

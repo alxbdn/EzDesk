@@ -5,8 +5,8 @@ use crate::win::{pcw, wide};
 use std::path::Path;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
-    Shell_NotifyIconGetRect, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
-    NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER, NOTIFYICON_VERSION_4,
+    Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4, NOTIFY_ICON_DATA_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, GetSystemMetrics, LoadIconW, LoadImageW, HICON, IDI_APPLICATION,
@@ -19,17 +19,16 @@ pub const ID: u32 = 1;
 /// lParam's low word of WM_TRAY when a notification was clicked / closed or gone without a click.
 pub const BALLOON_CLICK: u32 = 0x405;
 pub const BALLOON_GONE: u32 = 0x404;
-/// The mouse rests on the icon (rich mode: instead of a tooltip, the app shows its own).
-pub const POPUP_OPEN: u32 = 0x406;
 
 pub struct Tray {
     hwnd: HWND,
     icon: HICON,
     own_icon: bool,
     tip: String,
-    /// Rich mode: no tooltip; Windows says when the mouse rests on the icon (POPUP_OPEN), and the app
-    /// shows its mini-dock. Off: the plain tooltip (when the desktops can't be reached).
-    pub rich: bool,
+}
+
+fn tip_flags(flags: NOTIFY_ICON_DATA_FLAGS) -> NOTIFY_ICON_DATA_FLAGS {
+    if flags & NIF_TIP == NIF_TIP { flags | NIF_SHOWTIP } else { flags }
 }
 
 fn copy(dst: &mut [u16], s: &str) {
@@ -53,17 +52,15 @@ impl Tray {
             icon: unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default(),
             own_icon: false,
             tip: String::new(),
-            rich: true,
         }
     }
 
-    fn data(&self, flags: windows::Win32::UI::Shell::NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
-        let flags = if self.rich || flags & NIF_TIP != NIF_TIP { flags } else { flags | NIF_SHOWTIP };
+    fn data(&self, flags: NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
         let mut d = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: self.hwnd,
             uID: ID,
-            uFlags: flags,
+            uFlags: tip_flags(flags),
             uCallbackMessage: WM_TRAY,
             hIcon: self.icon,
             ..Default::default()
@@ -73,7 +70,7 @@ impl Tray {
     }
 
     /// Puts it in the tray (again after Explorer restarts), speaking version 4: the callback's
-    /// lParam has the event in its low word, wParam the icon's anchor point.
+    /// lParam has the event in its low word.
     pub fn add(&self) {
         let d = self.data(NIF_MESSAGE | NIF_ICON | NIF_TIP);
         unsafe {
@@ -84,20 +81,6 @@ impl Tray {
             v.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &v);
         }
-    }
-
-    /// Back to the plain tooltip, or rich mode again.
-    pub fn set_rich(&mut self, rich: bool) {
-        if rich != self.rich {
-            self.rich = rich;
-            self.add();
-        }
-    }
-
-    /// Where the icon is on screen (to keep the mini-dock open while the mouse is on it).
-    pub fn rect(&self) -> Option<windows::Win32::Foundation::RECT> {
-        let nid = NOTIFYICONIDENTIFIER { cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: self.hwnd, uID: ID, ..Default::default() };
-        unsafe { Shell_NotifyIconGetRect(&nid) }.ok()
     }
 
     pub fn remove(&self) {
@@ -153,5 +136,17 @@ impl Tray {
         unsafe {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tooltip_uses_standard_showtip_without_popup_hover() {
+        assert_eq!(tip_flags(NIF_TIP), NIF_TIP | NIF_SHOWTIP);
+        assert_eq!(tip_flags(NIF_MESSAGE | NIF_ICON | NIF_TIP), NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
+        assert_eq!(tip_flags(NIF_ICON), NIF_ICON);
     }
 }

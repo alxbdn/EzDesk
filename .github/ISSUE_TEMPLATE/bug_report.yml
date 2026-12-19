@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in EzDesk does not work as it should.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Hold a window by its title bar…
+        2. Drag it onto desktop 2…
+  - type: input
+    id: version
+    attributes:
+      label: EzDesk version
+      placeholder: 1.4.1
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - Microsoft Store
+        - Zip (simple mode)
+        - Admin mode
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows version and build
+      description: Run winver to see the build number.
+      placeholder: Windows 11 26H2 (build 26300)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Screenshot or extra context
+      description: Optional. Multi-monitor layout, DPI scaling, or which app window was involved.

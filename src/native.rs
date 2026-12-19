@@ -65,30 +65,6 @@ impl Adapter for NativeAdapter {
     fn go_to(&self, i: i32) {
         let _ = winvd::switch_desktop(i as u32);
     }
-    fn window_desktop(&self, hwnd: Hwnd) -> i32 {
-        winvd::get_desktop_by_window(h(hwnd)).and_then(|d| d.get_index()).map_or(-1, |i| i as i32)
-    }
-    fn can_manage(&self) -> bool {
-        true
-    }
-    fn create(&self) {
-        let _ = winvd::create_desktop();
-    }
-    fn remove(&self, i: i32, fallback: i32) {
-        let _ = winvd::remove_desktop(i as u32, fallback as u32);
-    }
-    fn set_name(&self, i: i32, name: &str) {
-        let _ = winvd::get_desktop(i as u32).set_name(name);
-    }
-    fn wallpaper(&self, i: i32) -> Option<String> {
-        winvd::get_desktop(i as u32).get_wallpaper().ok()
-    }
-    fn can_reorder(&self) -> bool {
-        true
-    }
-    fn move_desktop(&self, i: i32, to: i32) {
-        let _ = winvd::move_desktop(i as u32, to as u32);
-    }
     /// winvd reports switches on a channel: a thread turns each one into msg posted to hwnd.
     fn listen(&self, hwnd: Hwnd, msg: u32) {
         let (tx, rx) = std::sync::mpsc::channel::<winvd::DesktopEvent>();
