@@ -1,18 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
-  <!-- EzDesk app icon, V25 "Aurora": Desky with e and z eyes -->
+  <!-- EzDesk app icon (EzDesign): white monitor frame + Ez monogram + stand on brand red gradient -->
   <defs>
-    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2BD9A0"/>
-      <stop offset="1" stop-color="#2F6BFF"/>
+    <linearGradient id="ez-brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E53935"/>
+      <stop offset="1" stop-color="#B71C1C"/>
     </linearGradient>
   </defs>
-  <rect x="5" y="5" width="90" height="90" rx="22" fill="url(#aurora)"/>
-  <rect x="18" y="22" width="64" height="46" rx="12" fill="#121318"/>
-  <rect x="45" y="67" width="10" height="10" fill="#121318"/>
-  <rect x="34" y="76" width="32" height="7" rx="3.5" fill="#121318"/>
-  <g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M32.5 44 H45.5 A6.5 6.5 0 1 0 43.6 48.6" stroke="#FFFFFF"/>
-    <path d="M54 37.5 H66 L54 50.5 H66" stroke="#A7F3D0"/>
-    <path d="M44 59 Q50 63 56 59" stroke="#FFFFFF"/>
-  </g>
+  <rect x="5" y="5" width="90" height="90" rx="22" fill="url(#ez-brand)"/>
+  <rect x="19" y="22" width="62" height="44" rx="9" fill="none" stroke="#FFFFFF" stroke-width="4.5"/>
+  <line x1="34" y1="77" x2="66" y2="77" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
+  <text x="50" y="52.5" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI Variable Text, Segoe UI, system-ui, sans-serif" font-weight="700" font-size="25" letter-spacing="-0.8">Ez</text>
 </svg>

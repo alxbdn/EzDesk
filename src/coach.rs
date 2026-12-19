@@ -326,9 +326,9 @@ impl SettingsUi for WinSettingsUi {
         win.resize(w, h);
         let inner = R { x: m as f32, y: m as f32, w: (row.right - row.left) as f32, h: (row.bottom - row.top) as f32 };
         win.draw(|g: &DrawCtx<'_>| {
-            ui::aura(g.base, g.stops, &inner, 8.0 * s, 10, s);
+            ui::brand_frame(g.base, &inner, 8.0 * s, s);
             if check {
-                ui::glow_check(g.base, g.stops, g.round, inner.x + inner.w + 4.0 * s, inner.y + inner.h / 2.0, 18.0 * s, s);
+                ui::success_badge(g.base, g.round, inner.x + inner.w + 10.0 * s, inner.y + inner.h / 2.0, 10.0 * s, s);
             }
         });
         win.present(row.left - m, row.top - m, (255.0 * alpha) as u8, now, 500);

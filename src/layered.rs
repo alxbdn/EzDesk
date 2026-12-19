@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-const CLASS: &str = "EzDeskGlow";
+const CLASS: &str = "EzDeskOverlay";
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     DefWindowProcW(h, msg, wp, lp)
@@ -31,7 +31,6 @@ pub struct DrawCtx<'a> {
     pub d2d: &'a ID2D1Factory,
     pub rt: &'a ID2D1DCRenderTarget,
     pub base: &'a ID2D1RenderTarget,
-    pub stops: &'a ID2D1GradientStopCollection,
     pub round: Option<&'a ID2D1StrokeStyle>,
 }
 
@@ -39,7 +38,6 @@ struct D2d {
     factory: ID2D1Factory,
     rt: ID2D1DCRenderTarget,
     base: ID2D1RenderTarget,
-    stops: ID2D1GradientStopCollection,
     round: Option<ID2D1StrokeStyle>,
 }
 
@@ -55,9 +53,8 @@ impl D2d {
             };
             let rt = factory.CreateDCRenderTarget(&props).ok()?;
             let base: ID2D1RenderTarget = rt.cast().ok()?;
-            let stops = ui::glow_stops(&base)?;
             let round = ui::round_stroke(&factory);
-            Some(D2d { factory, rt, base, stops, round })
+            Some(D2d { factory, rt, base, round })
         }
     }
 }
@@ -145,7 +142,7 @@ impl Surface {
             g.rt.BeginDraw();
             g.rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             g.rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
-            f(&DrawCtx { d2d: &g.factory, rt: &g.rt, base: &g.base, stops: &g.stops, round: g.round.as_ref() });
+            f(&DrawCtx { d2d: &g.factory, rt: &g.rt, base: &g.base, round: g.round.as_ref() });
             g.rt.EndDraw(None, None).is_ok()
         }
     }
