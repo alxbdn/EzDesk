@@ -119,22 +119,29 @@ pub fn flow_brush(rt: &ID2D1RenderTarget, stops: &ID2D1GradientStopCollection, x
     unsafe { rt.CreateLinearGradientBrush(&line, None, stops).ok() }
 }
 
+/// Shared rounded stroke style (round caps + round joins), cached once per D2D factory.
+pub fn round_stroke(d2d: &ID2D1Factory) -> Option<ID2D1StrokeStyle> {
+    let props = D2D1_STROKE_STYLE_PROPERTIES {
+        startCap: D2D1_CAP_STYLE_ROUND,
+        endCap: D2D1_CAP_STYLE_ROUND,
+        lineJoin: D2D1_LINE_JOIN_ROUND,
+        ..Default::default()
+    };
+    unsafe { d2d.CreateStrokeStyle(&props, None).ok() }
+}
+
 /// A check (✓) drawn in the flowing light, with a soft halo: centred on (cx, cy), `size` across.
-pub fn glow_check(rt: &ID2D1RenderTarget, stops: &ID2D1GradientStopCollection, cx: f32, cy: f32, size: f32, s: f32) {
+pub fn glow_check(rt: &ID2D1RenderTarget, stops: &ID2D1GradientStopCollection, round: Option<&ID2D1StrokeStyle>, cx: f32, cy: f32, size: f32, s: f32) {
     let k = size / 10.0;
     let p = |dx: f32, dy: f32| D2D_POINT_2F { x: cx + dx * k, y: cy + dy * k };
     let (a, b, c) = (p(-4.5, 0.3), p(-1.4, 3.4), p(4.6, -3.6));
     let r = R { x: cx - size / 2.0, y: cy - size / 2.0, w: size, h: size };
     unsafe {
         let Some(g) = glow_brush(rt, stops, &r) else { return };
-        let round = rt.GetFactory().ok().and_then(|f: ID2D1Factory| {
-            let props = D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default() };
-            f.CreateStrokeStyle(&props, None).ok()
-        });
         for (opacity, width) in [(0.12, 6.0), (0.25, 3.6), (1.0, 1.8)] {
             g.SetOpacity(opacity); // halo, then the line itself
-            rt.DrawLine(a, b, &g, width * s, round.as_ref());
-            rt.DrawLine(b, c, &g, width * s, round.as_ref());
+            rt.DrawLine(a, b, &g, width * s, round);
+            rt.DrawLine(b, c, &g, width * s, round);
         }
     }
 }

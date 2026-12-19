@@ -41,7 +41,7 @@ Everything is done with the mouse.
 
 | Action | Effect |
 |---|---|
-| Hold a window by its title bar for a moment (moving it or not) | A drop of light appears against the left and right edges of the screen, half-way down, glued to the edge and running out into long thin points. The window you hold glows too (Windows 11) |
+| Hold a window by its title bar for a moment (moving it or not) | A drop of light appears against the left and right edges of the screen, half-way down, glued to the edge and running out into long thin points |
 | Bring the window to an edge | That drop grows longer and thicker, and a tile next to it shows the number of the desktop you'd land on |
 | Hold it against the edge | The drop fills with white from its middle, then you slide to the previous / next desktop with the window in hand, one every 0.75 s. Past the last desktop, the tile shows a **+** and a new desktop is made |
 | Let go | The window stays on the desktop you're on; the drops go away |
@@ -84,18 +84,18 @@ You need [Rust](https://rustup.rs). With the MSVC toolchain and the Windows SDK,
 
 ```powershell
 cargo test
-powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 1.4.0
+powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Version 1.4.0
 ```
 
-The script builds `EzDesk.exe`, downloads pinned versions of VirtualDesktopAccessor, checks their SHA256, generates the icons with `make-icons.ps1` and writes `dist\EzDesk.zip`. Pushing a `v*` tag runs the same build on GitHub Actions and publishes the release.
+The script builds `EzDesk.exe`, downloads pinned versions of VirtualDesktopAccessor, checks their SHA256, generates the icons with `.github/scripts/make-icons.ps1` and writes `dist\EzDesk.zip`. Pushing a `v*` tag runs the same build on GitHub Actions and publishes the release.
 
-The code, in `src\`: `hold.rs` (the hold gesture, from the press to the drop, as intents), `desktops.rs` (Windows' virtual desktops behind one seam, with two adapters: `native.rs`, compiled in, for Windows 11 24H2+, and `vda.rs`, the DLL, for older Windows), `held.rs` (the window in hand), `glow.rs`, `ui.rs`, `layered.rs` and `bumps.rs` (the light), `tray.rs`, `badge.rs` and `menu.rs` (the desktop number and its menu), `coach.rs` (Settings guides), `hooks.rs` (the mouse), `system.rs` (settings, startup, taskbar) and `main.rs`, which wires them together. The tests (`cargo test`) never touch your desktops or your screen.
+The code, in `src\`: `controller.rs` (lifecycle policy and menu commands), `hold.rs` (hold-and-carry session), `desktops.rs` (Windows' virtual desktops behind one seam, with two adapters: `native.rs`, compiled in, for Windows 11 24H2+, and `vda.rs`, the DLL, for older Windows), `glow.rs`, `ui.rs`, `layered.rs` and `bumps.rs` (the side drops), `tray.rs`, `badge.rs` and `menu.rs` (the desktop number and its menu), `coach.rs` (Settings guides), `hooks.rs` (the mouse), `system.rs` (settings, startup, taskbar) and `main.rs`, which wires them together. The tests (`cargo test`) never touch your desktops or your screen.
 
 Bug reports and ideas are welcome in the [issues](https://github.com/alxbdn/ezdesk/issues). See [CONTRIBUTING.md](.github/CONTRIBUTING.md) to send a change, [architecture.md](architecture.md) for how the code is organized, [ROADMAP.md](.github/ROADMAP.md) for what comes next, [GOVERNANCE.md](.github/GOVERNANCE.md) for who decides what, [SECURITY.md](.github/SECURITY.md) to report a vulnerability privately, and the [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Troubleshooting
 
-- **"Not compatible with this Windows" after a Windows update:** VirtualDesktopAccessor relies on undocumented Windows internals that sometimes change between builds. EzDesk tries it in a separate process first (compiled in, then the DLL), so a mismatch doesn't crash it: the icon stays, moving windows between desktops is off. Check its [releases](https://github.com/Ciantic/VirtualDesktopAccessor/releases) for a newer `winvd` (`Cargo.toml`) or DLL (URL and SHA256 in `build-release.ps1` and `admin\install.ps1`).
+- **"Not compatible with this Windows" after a Windows update:** VirtualDesktopAccessor relies on undocumented Windows internals that sometimes change between builds. EzDesk tries it in a separate process first (compiled in, then the DLL), so a mismatch doesn't crash it: the icon stays, moving windows between desktops is off. Check its [releases](https://github.com/Ciantic/VirtualDesktopAccessor/releases) for a newer `winvd` (`Cargo.toml`) or DLL (URL and SHA256 in `.github/scripts/build-release.ps1` and `admin\install.ps1`).
 - **Tooltip says "waiting for Windows virtual desktops":** Windows isn't answering yet, which is normal for a few seconds after login. If it stays that way, use **Restart** from the icon's menu.
 - **Can't find it after double-clicking:** it's running, but Windows put the icon under the `^` arrow next to the clock. Windows doesn't let apps show their own icon, so each time it starts, if the icon is hidden, EzDesk says so in a notification: click it to open the Settings page where you turn it on (Windows 11: Taskbar › Other system tray icons). Don't want it? Untick **Remind me when this icon is hidden** in the tray menu; it also stops by itself after three reminders closed without a click. You can also drag it out of `^` onto the taskbar. Double-clicking the exe again just restarts it.
 - **Something else:** `%TEMP%\EzDesk-debug.log` says what went wrong at start-up.

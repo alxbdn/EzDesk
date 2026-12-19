@@ -7,7 +7,6 @@ use crate::hold::Hwnd;
 use crate::win;
 use std::cell::RefCell;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_D, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// The first build winvd supports.
@@ -52,15 +51,6 @@ impl Adapter for NativeAdapter {
     }
     fn unpin(&self, hwnd: Hwnd) {
         let _ = winvd::unpin_window(h(hwnd));
-    }
-    fn slide_left(&self) {
-        win::press(&[VK_LCONTROL, VK_LWIN, VK_LEFT]);
-    }
-    fn slide_right(&self) {
-        win::press(&[VK_LCONTROL, VK_LWIN, VK_RIGHT]);
-    }
-    fn slide_new(&self) {
-        win::press(&[VK_LCONTROL, VK_LWIN, VK_D]);
     }
     fn go_to(&self, i: i32) {
         let _ = winvd::switch_desktop(i as u32);

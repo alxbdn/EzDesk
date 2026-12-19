@@ -12,14 +12,12 @@
 //!
 //! Drawn with Direct2D into two layered windows that clicks go through.
 
-use crate::layered::Layered;
+use crate::layered::{DrawCtx, Layered};
 use crate::ui::{self, R};
-use windows::core::Interface;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 const QMAX: f32 = 1.4; // closeness plus the bounce's swell
 const REACH: f64 = 200.0; // from how far it starts to grow
@@ -31,12 +29,96 @@ const WIN_H: f64 = 520.0;
 const HAZE: f32 = 9.0; // how far the haze reaches past the drop
 const POINTS: f32 = 2.4; // how sharply the ends run out (higher: longer, thinner points)
 
-struct Gfx {
-    d2d: ID2D1Factory,
-    rt: ID2D1DCRenderTarget,
-    stops: ID2D1GradientStopCollection,
-    round: Option<ID2D1StrokeStyle>,
-    digits: Option<IDWriteTextFormat>,
+/// Pure per-edge draw parameters computed by [`EdgeState`] and rendered by [`BumpSurface`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EdgeDraw {
+    pub side: i32,
+    pub q: f32,
+    pub swell: f32,
+    pub charge: f32,
+    pub label: Option<i32>,
+    pub alpha: u8,
+}
+
+/// Pure proximity, availability, bounce, edge-contact, and label state for both screen edges.
+pub struct EdgeState {
+    s: f64,
+    shown: bool,
+    open_at: u64,
+    squash: [f64; 2],
+    avail: [f64; 2],
+    work: RECT,
+}
+
+impl EdgeState {
+    pub fn new(scale: f64) -> Self {
+        EdgeState { s: scale, shown: false, open_at: 0, squash: [0.0; 2], avail: [0.0, 1.0], work: RECT::default() }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.shown
+    }
+
+    pub fn work(&self) -> RECT {
+        self.work
+    }
+
+    pub fn open(&mut self, work: RECT, now: u64, first: bool) {
+        self.work = work;
+        self.squash = [0.0; 2];
+        self.avail = [if first { 0.0 } else { 1.0 }, 1.0];
+        self.open_at = now;
+        self.shown = true;
+    }
+
+    pub fn hide(&mut self) {
+        self.shown = false;
+    }
+
+    pub fn bounce(&mut self, side: i32) {
+        self.squash[if side < 0 { 0 } else { 1 }] = 1.0;
+    }
+
+    /// Advances both drops one frame and returns `(draws, contact)` where `contact` is -1, +1, or 0.
+    pub fn step(&mut self, x: i32, now: u64, cur: i32, count: i32, fill: impl Fn(i32) -> f64) -> ([Option<EdgeDraw>; 2], i32) {
+        if !self.shown {
+            return ([None, None], 0);
+        }
+        let RECT { left: wl, right: wr, .. } = self.work;
+        let mut draws = [None, None];
+        let mut contact = 0;
+        for (i, slot) in draws.iter_mut().enumerate() {
+            let side = if i == 0 { -1 } else { 1 };
+            let want = if side < 0 { (cur > 0) as i32 as f64 } else { 1.0 };
+            self.avail[i] += (want - self.avail[i]) * 0.12; // desktop 1: the left one tucks away
+            let dist = if side < 0 { (x - wl) as f64 } else { (wr - 1 - x) as f64 };
+            let near = (1.0 - dist / (REACH * self.s)).clamp(0.0, 1.0);
+            let p = 1.0 - (1.0 - near).powi(3);
+            let grow = spring((now.saturating_sub(self.open_at) as f64 - 120.0 - i as f64 * 60.0) / 600.0) * self.avail[i];
+            self.squash[i] *= 0.88;
+            if self.avail[i] > 0.5 && dist >= -1.0 && dist <= CONTACT * self.s {
+                contact = side;
+            }
+            let alpha = (255.0 * (0.5 + 0.5 * p) * (grow.max(0.0) * 1.5).min(1.0)).round();
+            if alpha < 3.0 {
+                continue;
+            }
+            let q = (p * grow.max(0.0)) as f32;
+            let swell = (self.squash[i] * grow.max(0.0)) as f32;
+            let label = if side > 0 && cur + 1 >= count { None } else { Some(cur + 1 + side) };
+            *slot = Some(EdgeDraw { side, q, swell, charge: fill(side) as f32, label, alpha: alpha.min(255.0) as u8 });
+        }
+        (draws, contact)
+    }
+}
+
+/// Narrow rendering seam for the two edge-drop layered windows.
+pub trait BumpSurface {
+    fn hwnds(&self) -> [isize; 2];
+    fn warm(&mut self);
+    fn hide_side(&mut self, i: usize);
+    fn hide_all(&mut self);
+    fn render(&mut self, i: usize, d: &EdgeDraw, work: RECT, now: u64);
 }
 
 pub struct Bumps {
@@ -44,12 +126,8 @@ pub struct Bumps {
     s: f64,
     w: usize,
     h: usize,
-    gfx: Option<Gfx>,
-    pub shown: bool,
-    open_at: u64,
-    squash: [f64; 2],
-    avail: [f64; 2],
-    work: RECT,
+    digits: Option<IDWriteTextFormat>,
+    digits_init: bool,
 }
 
 fn spring(t: f64) -> f64 {
@@ -140,160 +218,57 @@ fn tile_in(q: f32) -> f32 {
 impl Bumps {
     pub fn new(scale: f64) -> Self {
         let (w, h) = ((WIN_W * scale).round() as usize, (WIN_H * scale).round() as usize);
-        Bumps {
-            win: [Layered::new(w, h), Layered::new(w, h)],
-            s: scale,
-            w,
-            h,
-            gfx: None,
-            shown: false,
-            open_at: 0,
-            squash: [0.0; 2],
-            avail: [0.0, 1.0],
-            work: RECT::default(),
-        }
-    }
-
-    pub fn hwnds(&self) -> [isize; 2] {
-        [self.win[0].hwnd.0 as isize, self.win[1].hwnd.0 as isize]
-    }
-
-    /// On the screen whose work area is `work`. first: on desktop 1 (no left drop).
-    pub fn open(&mut self, work: RECT, now: u64, first: bool) {
-        self.work = work;
-        self.squash = [0.0; 2];
-        self.avail = [if first { 0.0 } else { 1.0 }, 1.0];
-        self.open_at = now;
-        self.shown = true;
-    }
-
-    pub fn hide(&mut self) {
-        for w in &mut self.win {
-            w.hide();
-        }
-        self.shown = false;
-    }
-
-    /// The little bounce after a switch that way.
-    pub fn bounce(&mut self, side: i32) {
-        self.squash[if side < 0 { 0 } else { 1 }] = 1.0;
+        Bumps { win: [Layered::new(w, h), Layered::new(w, h)], s: scale, w, h, digits: None, digits_init: false }
     }
 
     /// Sets up the drawing ahead of time, so the first frame is quick.
     pub fn warm(&mut self) {
-        if self.gfx.is_some() {
-            return;
+        for w in &mut self.win {
+            w.warm();
         }
-        unsafe {
-            let Ok(d2d) = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) else { return };
-            let props = D2D1_RENDER_TARGET_PROPERTIES {
-                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                dpiX: 96.0,
-                dpiY: 96.0,
-                ..Default::default()
-            };
-            let Ok(rt) = d2d.CreateDCRenderTarget(&props) else { return };
-            let Some(stops) = rt.cast::<ID2D1RenderTarget>().ok().and_then(|b| ui::glow_stops(&b)) else { return };
-            let caps = D2D1_STROKE_STYLE_PROPERTIES {
-                startCap: D2D1_CAP_STYLE_ROUND,
-                endCap: D2D1_CAP_STYLE_ROUND,
-                lineJoin: D2D1_LINE_JOIN_ROUND,
-                ..Default::default()
-            };
-            let round = d2d.CreateStrokeStyle(&caps, None).ok();
-            let digits = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)
+        if !self.digits_init {
+            self.digits_init = true;
+            self.digits = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }
                 .ok()
                 .and_then(|dw| ui::text_format(&dw, (13.0 * self.s) as f32, DWRITE_FONT_WEIGHT_SEMI_BOLD))
-                .inspect(|f| {
+                .inspect(|f| unsafe {
                     let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 });
-            self.gfx = Some(Gfx { d2d, rt, stops, round, digits });
         }
-    }
-
-    /// One frame of both drops, cursor at (x, y). cur / count: the desktop you're on (from 0), and
-    /// how many. fill(side): how full of light that one is. Returns the side the cursor is in (-1
-    /// left, +1 right, 0 neither).
-    pub fn frame(&mut self, x: i32, now: u64, cur: i32, count: i32, fill: impl Fn(i32) -> f64) -> i32 {
-        if !self.shown {
-            return 0;
-        }
-        self.warm();
-        let RECT { left: wl, top: wt, right: wr, bottom: wb } = self.work;
-        let yc = (wt + wb) as f64 / 2.0; // fixed, half-way down the screen
-        let mut contact = 0;
-        for i in 0..2 {
-            let side = if i == 0 { -1 } else { 1 };
-            let want = if side < 0 { (cur > 0) as i32 as f64 } else { 1.0 };
-            self.avail[i] += (want - self.avail[i]) * 0.12; // desktop 1: the left one tucks away
-            let dist = if side < 0 { (x - wl) as f64 } else { (wr - 1 - x) as f64 };
-            let near = (1.0 - dist / (REACH * self.s)).clamp(0.0, 1.0);
-            let p = 1.0 - (1.0 - near).powi(3);
-            let grow = spring((now.saturating_sub(self.open_at) as f64 - 120.0 - i as f64 * 60.0) / 600.0) * self.avail[i];
-            self.squash[i] *= 0.88;
-            if self.avail[i] > 0.5 && dist >= -1.0 && dist <= CONTACT * self.s {
-                contact = side;
-            }
-            let alpha = (255.0 * (0.5 + 0.5 * p) * (grow.max(0.0) * 1.5).min(1.0)).round();
-            if alpha < 3.0 {
-                if self.win[i].visible {
-                    self.win[i].hide();
-                }
-                continue;
-            }
-            let q = (p * grow.max(0.0)) as f32;
-            let swell = (self.squash[i] * grow.max(0.0)) as f32;
-            let label = if side > 0 && cur + 1 >= count { None } else { Some(cur + 1 + side) }; // None: a new desktop
-            self.draw(i, side, q, swell, fill(side) as f32, label);
-            let (w, h) = (self.w as i32, self.h as i32);
-            let win = &mut self.win[i];
-            win.put(if side < 0 { wl } else { wr - w }, (yc - h as f64 / 2.0).round() as i32, alpha.min(255.0) as u8);
-            if !win.visible || now.saturating_sub(win.raised_at) > RAISE_MS {
-                win.raise(now);
-            }
-        }
-        contact
     }
 
     /// One drop into its window. q: closeness 0 → 1; swell: the bounce; charge: the white, 0 → 1;
     /// label: the desktop that way (None: "+").
-    fn draw(&self, i: usize, side: i32, q: f32, swell: f32, charge: f32, label: Option<i32>) {
-        let Some(g) = self.gfx.as_ref() else { return };
+    fn draw(&mut self, i: usize, side: i32, q: f32, swell: f32, charge: f32, label: Option<i32>) {
+        if !self.digits_init {
+            self.warm();
+        }
         let (s, w, h) = (self.s as f32, self.w as f32, self.h as f32);
         let (edge, sd, yc) = (if side > 0 { w } else { 0.0 }, side as f32, h / 2.0);
         let qq = (q + 0.5 * swell).clamp(0.0, QMAX);
         let (half, thick) = drop_size(qq);
         let (half, thick) = (half * s, thick * s);
-        let round = g.round.as_ref();
-        unsafe {
-            let rt = &g.rt;
-            if rt.BindDC(self.win[i].dc(), &RECT { left: 0, top: 0, right: self.w as i32, bottom: self.h as i32 }).is_err() {
-                return;
-            }
-            rt.BeginDraw();
-            rt.SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            rt.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
-            let Ok(base) = rt.cast::<ID2D1RenderTarget>() else {
-                let _ = rt.EndDraw(None, None);
-                return;
-            };
+        let digits = self.digits.clone();
+        self.win[i].draw(|g: &DrawCtx<'_>| unsafe {
+            let rt = g.rt;
+            let base = g.base;
             // the drop: the light flowing up it, in a haze of larger, fainter drops
-            if let Some(light) = ui::flow_brush(&base, &g.stops, edge, yc + 2.0 * half, 0.0, -4.0 * half) {
+            if let Some(light) = ui::flow_brush(base, g.stops, edge, yc + 2.0 * half, 0.0, -4.0 * half) {
                 for j in (0..=6).rev() {
                     let f = 1.0 - j as f32 / 7.0;
                     light.SetOpacity(if j == 0 { 1.0 } else { 0.22 * f * f });
-                    if let Some(shape) = outline(&g.d2d, edge, sd, yc, half, thick, j as f32 / 6.0 * HAZE * s) {
+                    if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 6.0 * HAZE * s) {
                         rt.FillGeometry(&shape, &light, None);
                     }
                 }
             }
             // the charge: a soft white glow spreading from the middle out, in the drop's own shape
             if charge > 0.0 {
-                if let Some(white) = charge_brush(&base, yc, half, charge.min(1.0)) {
+                if let Some(white) = charge_brush(base, yc, half, charge.min(1.0)) {
                     for j in (0..=4).rev() {
                         let f = 1.0 - j as f32 / 5.0;
                         white.SetOpacity(if j == 0 { 1.0 } else { 0.3 * f * f });
-                        if let Some(shape) = outline(&g.d2d, edge, sd, yc, half, thick, j as f32 / 4.0 * HAZE * s) {
+                        if let Some(shape) = outline(g.d2d, edge, sd, yc, half, thick, j as f32 / 4.0 * HAZE * s) {
                             rt.FillGeometry(&shape, &white, None);
                         }
                     }
@@ -305,23 +280,47 @@ impl Bumps {
                 let cs = 26.0 * s;
                 let cx = edge - sd * (thick + 14.0 * s + cs / 2.0 - (1.0 - k) * 10.0 * s);
                 let r = R { x: cx - cs / 2.0, y: yc - cs / 2.0, w: cs, h: cs };
-                ui::aura_faded(&base, &g.stops, &r, 7.0 * s, 5, s, k);
+                ui::aura_faded(base, g.stops, &r, 7.0 * s, 5, s, k);
                 if let (Ok(bg), Ok(fg)) = (rt.CreateSolidColorBrush(&ui::color(ui::BG), None), rt.CreateSolidColorBrush(&ui::color(ui::FG), None)) {
                     bg.SetOpacity(k);
                     fg.SetOpacity(k);
                     rt.FillRoundedRectangle(&ui::rounded(&r, 7.0 * s), &bg);
-                    match (label, g.digits.as_ref()) {
-                        (Some(n), Some(f)) => ui::text(&base, &n.to_string(), f, &R { y: r.y - 0.5 * s, ..r }, &fg),
+                    match (label, digits.as_ref()) {
+                        (Some(n), Some(f)) => ui::text(base, &n.to_string(), f, &R { y: r.y - 0.5 * s, ..r }, &fg),
                         _ => {
                             let a = 6.0 * s;
-                            rt.DrawLine(D2D_POINT_2F { x: cx - a, y: yc }, D2D_POINT_2F { x: cx + a, y: yc }, &fg, 2.0 * s, round);
-                            rt.DrawLine(D2D_POINT_2F { x: cx, y: yc - a }, D2D_POINT_2F { x: cx, y: yc + a }, &fg, 2.0 * s, round);
+                            rt.DrawLine(D2D_POINT_2F { x: cx - a, y: yc }, D2D_POINT_2F { x: cx + a, y: yc }, &fg, 2.0 * s, g.round);
+                            rt.DrawLine(D2D_POINT_2F { x: cx, y: yc - a }, D2D_POINT_2F { x: cx, y: yc + a }, &fg, 2.0 * s, g.round);
                         }
                     }
                 }
             }
-            let _ = rt.EndDraw(None, None);
+        });
+    }
+}
+
+impl BumpSurface for Bumps {
+    fn hwnds(&self) -> [isize; 2] {
+        [self.win[0].hwnd(), self.win[1].hwnd()]
+    }
+    fn warm(&mut self) {
+        Bumps::warm(self);
+    }
+    fn hide_side(&mut self, i: usize) {
+        self.win[i].hide();
+    }
+    fn hide_all(&mut self) {
+        for w in &mut self.win {
+            w.hide();
         }
+    }
+    fn render(&mut self, i: usize, d: &EdgeDraw, work: RECT, now: u64) {
+        self.draw(i, d.side, d.q, d.swell, d.charge, d.label);
+        let yc = (work.top + work.bottom) as f64 / 2.0;
+        let (w, h) = (self.w as i32, self.h as i32);
+        let x = if d.side < 0 { work.left } else { work.right - w };
+        let y = (yc - h as f64 / 2.0).round() as i32;
+        self.win[i].present(x, y, d.alpha, now, RAISE_MS);
     }
 }
 
@@ -372,6 +371,33 @@ mod tests {
         assert_eq!(tile_in(0.9), 1.0);
         assert!(tile_in(0.65) > 0.0 && tile_in(0.65) < 1.0);
     }
+
+    #[test]
+    fn edge_state_hides_left_on_first_desktop_and_labels_plus_past_last() {
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let mut st = EdgeState::new(1.0);
+        st.open(work, 0, true);
+        let (draws, contact) = st.step(5, 500, 0, 2, |_| 0.0);
+        assert!(draws[0].is_none(), "no left drop on desktop 1");
+        assert_eq!(contact, 0, "left edge does not trigger contact on desktop 1");
+        assert_eq!(draws[1].unwrap().label, Some(2));
+
+        let (draws, contact) = st.step(1915, 600, 1, 2, |_| 0.5);
+        assert_eq!(contact, 1, "inside right edge triggers contact");
+        assert_eq!(draws[1].unwrap().label, None, "past last desktop shows +");
+        assert_eq!(draws[1].unwrap().charge, 0.5);
+    }
+
+    #[test]
+    fn edge_state_bounce_swells_and_decays() {
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let mut st = EdgeState::new(1.0);
+        st.open(work, 0, false);
+        st.bounce(1);
+        let (d1, _) = st.step(1915, 500, 1, 3, |_| 0.0);
+        let (d2, _) = st.step(1915, 516, 1, 3, |_| 0.0);
+        assert!(d1[1].unwrap().swell > d2[1].unwrap().swell && d2[1].unwrap().swell > 0.0);
+    }
 }
 
 #[cfg(test)]
@@ -390,7 +416,7 @@ mod look {
         let mut sheet = vec![0u32; w * states.len() * h];
         for (k, (q, charge, label)) in states.iter().enumerate() {
             b.draw(1, 1, *q, 0.0, *charge, *label);
-            let px = b.win[1].snapshot();
+            let px = b.win[1].pixels();
             for y in 0..h {
                 for x in 0..w {
                     sheet[y * w * states.len() + k * w + x] = px[y * w + x];
@@ -416,7 +442,7 @@ mod look {
                 let c = |s: u32| (((p >> s) & 0xFF) + bg * (255 - a) / 255).min(255) as u8;
                 out.extend_from_slice(&[c(0), c(8), c(16)]);
             }
-            out.extend(std::iter::repeat(0u8).take(row - sw * 3));
+            out.extend(std::iter::repeat_n(0u8, row - sw * 3));
         }
         std::fs::write(format!("{dir}/rail.bmp"), out).unwrap();
     }

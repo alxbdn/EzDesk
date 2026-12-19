@@ -1,14 +1,15 @@
 # Builds the ready-to-run release zip: dist\EzDesk.zip
 # Builds EzDesk.exe with cargo (or takes a prebuilt one), and downloads VirtualDesktopAccessor (pinned
 # versions, SHA256-checked) unless local copies are given.
-# Usage:  powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 1.4.0 [-Exe <path>] [-Dll <path>] [-Dll10 <path>]
+# Usage:  powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Version 1.4.0 [-Exe <path>] [-Dll <path>] [-Dll10 <path>]
 param(
     [Parameter(Mandatory)] [string]$Version,
     [string]$Exe, [string]$Dll, [string]$Dll10,
     [string]$OutDir
 )
 $ErrorActionPreference = 'Stop'
-if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'dist' }   # PS 5.1: $PSScriptRoot is empty inside param defaults
+$root  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $OutDir) { $OutDir = Join-Path $root 'dist' }   # PS 5.1: $PSScriptRoot is empty inside param defaults
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $DllUrl       = 'https://github.com/Ciantic/VirtualDesktopAccessor/releases/download/2024-12-16-windows11/VirtualDesktopAccessor.dll'
@@ -22,7 +23,6 @@ function Get-Verified($url, $sha, $dest) {
     if ($h -ne $sha) { throw "SHA256 mismatch for $url`n  expected $sha`n  got      $h" }
 }
 
-$root  = $PSScriptRoot
 $stage = Join-Path $OutDir 'EzDesk'
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
 New-Item -ItemType Directory -Force "$stage\icons", "$stage\admin" | Out-Null
@@ -50,7 +50,7 @@ if ($Dll10) {
 Copy-Item "$root\admin\*" "$stage\admin"
 Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
 Copy-Item "$root\THIRD-PARTY-NOTICES.md" "$stage\THIRD-PARTY-NOTICES.txt"
-& "$root\make-icons.ps1" -OutDir "$stage\icons" -Outline 0 | Out-Null
+& (Join-Path $PSScriptRoot 'make-icons.ps1') -OutDir "$stage\icons" -Outline 0 | Out-Null
 
 @"
 EzDesk $Version  (formerly Desktop Switcher)

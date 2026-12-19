@@ -31,7 +31,7 @@ jobs:
             $v = $env:GITHUB_REF_NAME.TrimStart('v')
             if ($v -ne $cargo) { throw "Tag v$v doesn't match the version in Cargo.toml ($cargo)" }
           } else { $v = "$cargo-dev.$($env:GITHUB_SHA.Substring(0, 7))" }
-          .\build-release.ps1 -Version $v
+          .\.github\scripts\build-release.ps1 -Version $v
 
       - name: Check zip
         shell: powershell
