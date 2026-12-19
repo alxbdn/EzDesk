@@ -10,6 +10,8 @@ https://github.com/user-attachments/assets/49fcb27b-0a43-4b74-a364-c29653e6bf3f
 
 Move windows between virtual desktops with the mouse alone, on Windows 11, with a tray icon that shows which desktop you're on. No keyboard shortcuts to learn. Formerly called Desktop Switcher. It also runs on Windows 10. Written in Rust, on top of [VirtualDesktopAccessor](https://github.com/Ciantic/VirtualDesktopAccessor): compiled in on Windows 11 24H2 and later, its DLL on older Windows.
 
+[Install](#install) · [How it works](#how-it-works) · [Build](#build-it-yourself) · [Architecture](architecture.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md) · [Privacy](PRIVACY.md)
+
 ![Tray icons](docs/icons.png)
 
 ## Install
@@ -45,9 +47,8 @@ Everything is done with the mouse.
 | Let go | The window stays on the desktop you're on; the drops go away |
 | Scroll on the taskbar | Previous / next desktop |
 | Scroll on the tray (volume, clock…) | Normal Windows behavior, volume still works |
-| Rest the mouse on the tray icon (the desktop number) | A mini-dock of your desktops opens next to it, like the one on Windows 11's Task View button: each desktop's name and a live preview, the current one ringed. Click one to go there, its **×** to close it, **+** for a new one, drag one sideways to reorder them (Windows 11 24H2+); right-click one to rename it or choose its background. What's under the mouse lights up in EzDesk's flowing blue-to-white light. Windows 10: go there and **+** only |
-| Click the tray icon | Task View |
-| Right-click the tray icon | Hold a window to move it between desktops, show apps from all desktops on the taskbar, Start with Windows, Help, Restart, Exit |
+| Click the tray icon (the desktop number) | Task View |
+| Right-click the tray icon | Task View, Hold a window to move it between desktops, Show this icon on the taskbar, Taskbar: show apps from all desktops, Start with Windows, Help, Restart, Exit |
 
 Windows' Snap keeps working: let go against the edge before the drop fills (0.75 s) and the window snaps to half the screen as usual.
 
@@ -88,7 +89,9 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1 -Version 1.4.0
 
 The script builds `EzDesk.exe`, downloads pinned versions of VirtualDesktopAccessor, checks their SHA256, generates the icons with `make-icons.ps1` and writes `dist\EzDesk.zip`. Pushing a `v*` tag runs the same build on GitHub Actions and publishes the release.
 
-The code, in `src\`: `hold.rs` (the hold gesture, from the press to the drop, as intents), `desktops.rs` (Windows' virtual desktops behind one seam, with two adapters: `native.rs`, compiled in, for Windows 11 24H2+, and `vda.rs`, the DLL, for older Windows), `held.rs` (the window in hand), `glow.rs`, `ui.rs` and `bumps.rs` (the light), `tray.rs` and `badge.rs` (the desktop number), `hooks.rs` (the mouse), `system.rs` (settings, startup, taskbar) and `main.rs`, which wires them together. The tests (`cargo test`) never touch your desktops or your screen.
+The code, in `src\`: `hold.rs` (the hold gesture, from the press to the drop, as intents), `desktops.rs` (Windows' virtual desktops behind one seam, with two adapters: `native.rs`, compiled in, for Windows 11 24H2+, and `vda.rs`, the DLL, for older Windows), `held.rs` (the window in hand), `glow.rs`, `ui.rs`, `layered.rs` and `bumps.rs` (the light), `tray.rs`, `badge.rs` and `menu.rs` (the desktop number and its menu), `coach.rs` (Settings guides), `hooks.rs` (the mouse), `system.rs` (settings, startup, taskbar) and `main.rs`, which wires them together. The tests (`cargo test`) never touch your desktops or your screen.
+
+Bug reports and ideas are welcome in the [issues](https://github.com/alxbdn/ezdesk/issues). See [CONTRIBUTING.md](.github/CONTRIBUTING.md) to send a change, [architecture.md](architecture.md) for how the code is organized, [ROADMAP.md](.github/ROADMAP.md) for what comes next, [GOVERNANCE.md](.github/GOVERNANCE.md) for who decides what, [SECURITY.md](.github/SECURITY.md) to report a vulnerability privately, and the [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Troubleshooting
 
