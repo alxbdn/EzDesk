@@ -17,6 +17,8 @@ mod bumps;
 mod coach;
 mod controller;
 mod desktops;
+#[cfg(test)]
+mod fuzz_stress;
 mod hold;
 mod hooks;
 mod layered;

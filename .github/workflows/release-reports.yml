@@ -1,0 +1,189 @@
+name: Release reports
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (e.g. v1.4.2)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag or branch (e.g. v1.4.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  stress:
+    name: Stress & fuzz run
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Run release stress & fuzz benchmark
+        shell: powershell
+        env:
+          EZDESK_FUZZ_ITERS: '200000'
+          EZDESK_STRESS_OUT: ezdesk-stress-results.json
+        run: cargo test --release --locked -- --ignored stress_fuzz --nocapture
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: raw-stress-results
+          path: ezdesk-stress-results.json
+          if-no-files-found: error
+
+  security:
+    name: Security report, Stress PDF & SBOM
+    needs: [stress]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .report-tools
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: raw-stress-results
+          path: .
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Install Playwright Chromium for PDF rendering
+        run: |
+          mkdir -p /tmp/pw-tools
+          npm --prefix /tmp/pw-tools install --no-save playwright
+          /tmp/pw-tools/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Version and commit
+        id: meta
+        run: |
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: cargo-deny,cargo-cyclonedx
+
+      - name: SCA - cargo deny
+        run: |
+          CONFIG=.github/deny.toml
+          [ -f "$CONFIG" ] || CONFIG=.report-tools/.github/deny.toml
+          cargo deny -L info --format json --config "$CONFIG" \
+            check advisories licenses bans sources 2> cargo-deny.jsonl || true
+
+      - name: SAST - open CodeQL alerts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/code-scanning/alerts?state=open&tool_name=CodeQL&per_page=100" \
+            > codeql-alerts.json || echo null > codeql-alerts.json
+
+      - name: Dynamic - latest Security workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.meta.outputs.sha }}
+        run: |
+          RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/security.yml/runs?head_sha=$SHA&status=completed&per_page=1" -q '.workflow_runs[0]')
+          if [ -z "$RUN" ] || [ "$RUN" = "null" ]; then
+            RUN=$(gh api "repos/${{ github.repository }}/actions/workflows/security.yml/runs?branch=main&status=completed&per_page=1" -q '.workflow_runs[0]')
+          fi
+          if [ -n "$RUN" ] && [ "$RUN" != "null" ]; then
+            ID=$(echo "$RUN" | jq -r .id)
+            JOBS=$(gh api "repos/${{ github.repository }}/actions/runs/$ID/jobs?per_page=100" -q '.jobs')
+            echo "$RUN" | jq --argjson jobs "$JOBS" '{html_url, head_sha, created_at, jobs: [$jobs[] | {name, conclusion}]}' > security-jobs.json
+          else
+            echo null > security-jobs.json
+          fi
+
+      - name: Software Bill of Materials (CycloneDX 1.5)
+        run: |
+          cargo cyclonedx --format json --spec-version 1.5
+          cp *.cdx.json "ezdesk-${TAG#v}-sbom-cargo.cdx.json"
+
+      - name: Render EzDesign Security and Stress PDF reports
+        env:
+          NODE_PATH: /tmp/pw-tools/node_modules
+        run: |
+          V="${{ steps.meta.outputs.version }}"
+          cp ezdesk-stress-results.json "ezdesk-$V-stress-results.json"
+          node .report-tools/.github/scripts/release-report.mjs security \
+            --version "$V" --commit "${{ steps.meta.outputs.sha }}" \
+            --repo "${{ github.repository }}" \
+            --deny cargo-deny.jsonl --codeql codeql-alerts.json \
+            --runs security-jobs.json --sbom "ezdesk-$V-sbom-cargo.cdx.json" \
+            --stress "ezdesk-$V-stress-results.json" \
+            --out "ezdesk-$V-security-report.pdf"
+          node .report-tools/.github/scripts/release-report.mjs stress \
+            --version "$V" --commit "${{ steps.meta.outputs.sha }}" \
+            --repo "${{ github.repository }}" \
+            --results "ezdesk-$V-stress-results.json" \
+            --out "ezdesk-$V-stress-report.pdf"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-all
+          path: |
+            ezdesk-${{ steps.meta.outputs.version }}-security-report.pdf
+            ezdesk-${{ steps.meta.outputs.version }}-stress-report.pdf
+            ezdesk-${{ steps.meta.outputs.version }}-stress-results.json
+            ezdesk-${{ steps.meta.outputs.version }}-sbom-cargo.cdx.json
+          if-no-files-found: error
+
+  bundle:
+    name: Attach ezdesk-reports.zip to release
+    needs: [security]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reports-all
+          path: reports
+
+      - name: Zip the reports
+        run: |
+          (cd reports && zip -9 ../ezdesk-reports.zip *)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ezdesk-reports
+          path: ezdesk-reports.zip
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (if tag release exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "No GitHub Release for $TAG yet; reports kept as workflow artifact."
+            exit 0
+          fi
+          gh release upload "$TAG" --clobber ezdesk-reports.zip

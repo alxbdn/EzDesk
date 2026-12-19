@@ -52,10 +52,12 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 | **Microsoft Store (MSIX)** | `store/build-msix.ps1` → `dist/EzDesk.msix` | Declared MSIX startup task | Unsigned package signed on Partner Center submission; excludes `admin/` |
 | **Admin mode** | `admin/install.ps1` → `C:\Program Files\EzDesk\` | Elevated logon scheduled task (`EzDesk`) | Supports elevated windows; locks install folder to Administrators write-only via `icacls` |
 
-## Tests
+## Tests & pipelines
 
 | Layer | Where | Run with |
 |-------|-------|----------|
-| Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`) | `#[cfg(test)]` modules next to the code | `cargo test` |
+| Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`, `fuzz_stress`) | `#[cfg(test)]` modules next to the code | `cargo test` |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
-| Packaging verification | `.github/workflows/release.yml` (release build, zip contents, `/` separators, EXE version info, MSIX manifest) | Run in GitHub Actions |
+| Dynamic stress & fuzz | `src/fuzz_stress.rs` (state machines, UTF-8 parser, exhaustive `i16` wheel, pin-leak invariant, p95 tick latency) | `cargo test --release --locked -- --ignored stress_fuzz --nocapture` |
+| SCA, SAST & Dependabot | `.github/workflows/security.yml`, `.github/deny.toml`, `.github/dependabot.yml` | `cargo deny`, CodeQL (`rust`, `actions`), weekly Dependabot |
+| Release packaging & reports | `.github/workflows/release.yml`, `.github/workflows/release-reports.yml`, `.github/scripts/release-report.mjs` | Zip + MSIX + CycloneDX 1.5 SBOM + EzDesign Security & Stress PDF reports (`ezdesk-reports.zip`) |

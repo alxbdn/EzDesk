@@ -137,7 +137,7 @@ fn place(w: i32, h: i32, x: i32, y: i32, work: RECT) -> (i32, i32) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Action {
+pub(crate) enum Action {
     None,
     Redraw,
     Close,
@@ -145,22 +145,22 @@ enum Action {
 }
 
 #[derive(Default)]
-struct Interaction {
+pub(crate) struct Interaction {
     entries: Vec<Entry>,
     layout: Layout,
-    hover: Option<usize>,
+    pub(crate) hover: Option<usize>,
     shown: bool,
 }
 
 impl Interaction {
-    fn open(&mut self, entries: Vec<Entry>, widths: &[f32], s: f32) {
+    pub(crate) fn open(&mut self, entries: Vec<Entry>, widths: &[f32], s: f32) {
         self.layout = layout(&entries, widths, s);
         self.entries = entries;
         self.hover = None;
         self.shown = true;
     }
 
-    fn close(&mut self) -> bool {
+    pub(crate) fn close(&mut self) -> bool {
         if !self.shown {
             return false;
         }
@@ -169,7 +169,7 @@ impl Interaction {
         true
     }
 
-    fn mouse_move(&mut self, x: f32, y: f32) -> bool {
+    pub(crate) fn mouse_move(&mut self, x: f32, y: f32) -> bool {
         let h = hit(&self.layout, &self.entries, x, y);
         if h != self.hover {
             self.hover = h;
@@ -179,7 +179,7 @@ impl Interaction {
         }
     }
 
-    fn mouse_leave(&mut self) -> bool {
+    pub(crate) fn mouse_leave(&mut self) -> bool {
         if self.hover.is_some() {
             self.hover = None;
             true
@@ -188,14 +188,14 @@ impl Interaction {
         }
     }
 
-    fn click(&mut self, x: f32, y: f32) -> Option<usize> {
+    pub(crate) fn click(&mut self, x: f32, y: f32) -> Option<usize> {
         let i = hit(&self.layout, &self.entries, x, y)?;
         let id = self.id_of(i)?;
         self.close();
         Some(id)
     }
 
-    fn key(&mut self, vk: u16) -> Action {
+    pub(crate) fn key(&mut self, vk: u16) -> Action {
         match vk {
             0x1B => {
                 self.close();

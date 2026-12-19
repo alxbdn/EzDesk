@@ -67,7 +67,7 @@ fn primary_down_msg(swapped: bool) -> u32 {
 
 /// Maps a signed wheel delta to the `WM_WHEEL` payload (`1` = next, `usize::MAX` = previous).
 /// Zero-delta events return `None` so they pass through untouched.
-fn wheel_step(delta: i16) -> Option<usize> {
+pub(crate) fn wheel_step(delta: i16) -> Option<usize> {
     match delta.cmp(&0) {
         std::cmp::Ordering::Less => Some(1),
         std::cmp::Ordering::Greater => Some(usize::MAX),

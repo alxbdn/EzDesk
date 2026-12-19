@@ -103,7 +103,7 @@ try {
     Say 'DLLs: verified (Windows 11 + Windows 10)'
 
     if (Test-Path "$src\icons\1.ico") { Copy-Item "$src\icons\*.ico" "$InstallDir\icons" -Force }
-    else { & "$src\make-icons.ps1" -OutDir "$InstallDir\icons" -Outline $Outline | Out-Null }
+    else { & "$src\.github\scripts\make-icons.ps1" -OutDir "$InstallDir\icons" -Outline $Outline | Out-Null }
     Say 'Icons: ready'
 
     # --- Lock the folder: Administrators own it, everyone else read/execute ----------------------

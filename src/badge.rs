@@ -52,21 +52,21 @@ struct Roll {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct BadgeFrame {
-    num: i32,
-    roll: Option<(i32, i32, f32)>, // (from, dir, eased progress 0..=1)
-    bar_pulse: f32,                // 0..=1 brief expansion of the #E53935 underline
-    keep_ticking: bool,
+pub(crate) struct BadgeFrame {
+    pub(crate) num: i32,
+    pub(crate) roll: Option<(i32, i32, f32)>, // (from, dir, eased progress 0..=1)
+    pub(crate) bar_pulse: f32,                // 0..=1 brief expansion of the #E53935 underline
+    pub(crate) keep_ticking: bool,
 }
 
 #[derive(Default)]
-struct BadgeState {
+pub(crate) struct BadgeState {
     num: i32,
     roll: Option<Roll>,
 }
 
 impl BadgeState {
-    fn set(&mut self, num: i32, now: u64) {
+    pub(crate) fn set(&mut self, num: i32, now: u64) {
         if num == self.num {
             return;
         }
@@ -76,7 +76,7 @@ impl BadgeState {
         self.num = num;
     }
 
-    fn step(&mut self, now: u64) -> Option<BadgeFrame> {
+    pub(crate) fn step(&mut self, now: u64) -> Option<BadgeFrame> {
         if self.num == 0 {
             return None;
         }
@@ -102,7 +102,7 @@ impl BadgeState {
 }
 
 /// Converts premultiplied 32-bit BGRA pixels to straight alpha for `CreateIconIndirect`.
-fn unpremultiply(px: &[u32]) -> Vec<u32> {
+pub(crate) fn unpremultiply(px: &[u32]) -> Vec<u32> {
     px.iter()
         .map(|&p| {
             let a = p >> 24;
