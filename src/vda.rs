@@ -25,19 +25,8 @@ type FnMove = unsafe extern "system" fn(isize, i32) -> i32;
 type FnHook = unsafe extern "system" fn(isize, u32) -> i32;
 type FnName = unsafe extern "system" fn(i32, *mut u8, usize) -> i32;
 type FnGo = unsafe extern "system" fn(i32);
-type FnRemove = unsafe extern "system" fn(i32, i32) -> i32;
-type FnSetName = unsafe extern "system" fn(i32, *const u8) -> i32;
-
-/// Optional calls: not in every build of the DLL (Windows 10's has none of these but the first).
-struct More {
-    window_desktop: Option<FnHwnd>,
-    create: Option<FnInt>,
-    remove: Option<FnRemove>,
-    set_name: Option<FnSetName>,
-}
 
 pub struct VdaAdapter {
-    more: More,
     count: Option<FnInt>,
     current: Option<FnInt>,
     move_window: Option<FnMove>,
@@ -63,12 +52,6 @@ impl VdaAdapter {
         let f = |name: &str| proc(h, name);
         let a = unsafe {
             VdaAdapter {
-                more: More {
-                    window_desktop: f("GetWindowDesktopNumber").map(|p| std::mem::transmute::<_, FnHwnd>(p)),
-                    create: f("CreateDesktop").map(|p| std::mem::transmute::<_, FnInt>(p)),
-                    remove: f("RemoveDesktop").map(|p| std::mem::transmute::<_, FnRemove>(p)),
-                    set_name: f("SetDesktopName").map(|p| std::mem::transmute::<_, FnSetName>(p)),
-                },
                 count: f("GetDesktopCount").map(|p| std::mem::transmute::<_, FnInt>(p)),
                 current: f("GetCurrentDesktopNumber").map(|p| std::mem::transmute::<_, FnInt>(p)),
                 move_window: f("MoveWindowToDesktopNumber").map(|p| std::mem::transmute::<_, FnMove>(p)),
@@ -88,7 +71,7 @@ impl VdaAdapter {
 
     /// One DLL with nothing in it: for when the probe crashed. Everything is a no-op.
     pub fn broken() -> Self {
-        VdaAdapter { more: More { window_desktop: None, create: None, remove: None, set_name: None }, count: None, current: None, move_window: None, hook: None, go_to: None, name: None, pin: None, unpin: None, broken: Cell::new(true) }
+        VdaAdapter { count: None, current: None, move_window: None, hook: None, go_to: None, name: None, pin: None, unpin: None, broken: Cell::new(true) }
     }
 }
 
@@ -176,35 +159,6 @@ impl Adapter for VdaAdapter {
             unsafe { f(i) };
         }
     }
-    fn window_desktop(&self, hwnd: Hwnd) -> i32 {
-        self.more.window_desktop.map_or(-1, |f| unsafe { f(hwnd) })
-    }
-    fn can_manage(&self) -> bool {
-        self.more.create.is_some() && self.more.remove.is_some() && self.more.set_name.is_some()
-    }
-    fn create(&self) {
-        if let Some(f) = self.more.create {
-            unsafe { f() };
-        }
-    }
-    fn remove(&self, i: i32, fallback: i32) {
-        if let Some(f) = self.more.remove {
-            unsafe { f(i, fallback) };
-        }
-    }
-    fn set_name(&self, i: i32, name: &str) {
-        if let Some(f) = self.more.set_name {
-            let utf8: Vec<u8> = name.bytes().chain(Some(0)).collect();
-            unsafe { f(i, utf8.as_ptr()) };
-        }
-    }
-    fn wallpaper(&self, _: i32) -> Option<String> {
-        None // as Windows keeps it: Desktops looks in the registry
-    }
-    fn can_reorder(&self) -> bool {
-        false // the DLL has no call for it
-    }
-    fn move_desktop(&self, _: i32, _: i32) {}
     fn listen(&self, hwnd: Hwnd, msg: u32) {
         if let Some(f) = self.hook {
             unsafe { f(hwnd, msg) };

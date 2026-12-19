@@ -1,7 +1,7 @@
-//! EzDesk's own UI look, shared by the mini-dock and the menus: shadcn/ui's dark "zinc" theme
-//! (near-black popover, hairline borders, rounded corners, muted text) drawn with Direct2D, and
-//! EzDesk's light round what's under the mouse (Windows blue brightening to white and back,
-//! flowing, as on the bumps and the tray number).
+//! EzDesk's own UI look, shared by the bumps, coach marks, and tray menu: shadcn/ui's dark "zinc"
+//! theme (near-black popover, hairline borders, rounded corners) drawn with Direct2D, and EzDesk's
+//! light round what's under the mouse (Windows blue brightening to white and back, flowing, as on
+//! the bumps and the tray number).
 
 use crate::glow;
 use windows::core::w;
@@ -14,13 +14,9 @@ use windows::Win32::Graphics::Dwm::*;
 // ---- shadcn/ui, dark "zinc" theme ----
 pub const BG: u32 = 0x09090B; // popover
 pub const BORDER: u32 = 0x27272A; // border, input
-pub const ACCENT: u32 = 0x18181B; // hover background (cards)
 pub const SECONDARY: u32 = 0x27272A; // hover background (buttons, menu items)
 pub const FG: u32 = 0xFAFAFA; // foreground
-pub const MUTED: u32 = 0xA1A1AA; // muted-foreground
 pub const DISABLED: u32 = 0x52525B; // zinc-600
-pub const RING: u32 = 0xD4D4D8; // ring
-pub const DASH: u32 = 0x3F3F46; // zinc-700
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct R {
