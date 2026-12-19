@@ -29,7 +29,7 @@ Answer "No" to every content question (no violence, chat, user-generated content
 
 ## Packages
 
-Upload `EzDesk.msix` from the GitHub Actions artifact **EzDesk-store-msix**, built with your real identity.
+Upload `EzDesk.msix` from the GitHub Release of that version. The release workflow builds it with your real identity when you push the `vX.Y.Z` tag.
 
 ### Restricted capability: `runFullTrust`
 
