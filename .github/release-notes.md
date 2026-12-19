@@ -21,4 +21,6 @@ Updating from the zip: "Start with Windows" carries over by itself.
 
 If Windows says *"Windows protected your PC"*: **More info** → **Run anyway**. The exe isn't code-signed. This zip was built by GitHub Actions from this repository's code; its SHA256 is in `EzDesk.zip.sha256`.
 
+`EzDesk.msix` is the package for the Microsoft Store submission. It is unsigned, so do not install it directly.
+
 Power users: admin mode (also works with admin windows) is in the zip's `admin\` folder. See the [README](https://github.com/alxbdn/ezdesk#power-users-admin-mode).

@@ -49,7 +49,7 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 | Mode | Builder | Startup mechanism | Notes |
 |------|---------|-------------------|-------|
 | **Zip (simple mode)** | `.github/scripts/build-release.ps1` → `dist/EzDesk.zip` | `HKCU\...\Run` registry value | Builds release `EzDesk.exe` (with embedded icon/version info), bundles SHA-256-verified VDA DLLs for older Windows, icons (`.github/scripts/make-icons.ps1`), and `admin/` |
-| **Microsoft Store (MSIX)** | `store/build-msix.ps1` → `dist/EzDesk.msix` | Declared MSIX startup task | Unsigned package signed on Partner Center submission; excludes `admin/` |
+| **Microsoft Store (MSIX)** | `store/build-msix.ps1` → `dist/EzDesk.msix` | Declared MSIX startup task | Built only on `v*` tags and attached to the GitHub Release (PRs check the layout with `-LayoutOnly`); unsigned, signed on Partner Center submission; excludes `admin/` |
 | **Admin mode** | `admin/install.ps1` → `C:\Program Files\EzDesk\` | Elevated logon scheduled task (`EzDesk`) | Supports elevated windows; locks install folder to Administrators write-only via `icacls` |
 
 ## Tests & pipelines

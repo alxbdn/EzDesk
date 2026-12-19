@@ -51,18 +51,17 @@ jobs:
           name: EzDesk
           path: dist/EzDesk.zip
 
-      # Microsoft Store package. Unsigned on purpose: the Store signs it on submission,
-      # so it's an artifact to upload to Partner Center, not a release download.
-      - name: Build Store package (MSIX)
+      # Pull requests only check the Store layout and manifest; the MSIX itself is built on release tags.
+      - name: Check Store layout (MSIX)
+        if: github.ref_type != 'tag'
         shell: powershell
-        run: |
-          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.0.1' }
-          .\store\build-msix.ps1 -Version $v
+        run: .\store\build-msix.ps1 -Version 0.0.1 -LayoutOnly
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: EzDesk-store-msix
-          path: dist/EzDesk.msix
+      # Unsigned on purpose: the Store signs it on submission. Attached to the release for Partner Center.
+      - name: Build Store package (MSIX)
+        if: github.ref_type == 'tag'
+        shell: powershell
+        run: .\store\build-msix.ps1 -Version ($env:GITHUB_REF_NAME.TrimStart('v'))
 
       - name: Publish release
         if: github.ref_type == 'tag'
@@ -72,7 +71,7 @@ jobs:
         run: |
           # Same zip under the old name, so links to .../releases/latest/download/DesktopSwitcher.zip keep working
           Copy-Item dist\EzDesk.zip dist\DesktopSwitcher.zip
-          gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\DesktopSwitcher.zip `
+          gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\DesktopSwitcher.zip dist\EzDesk.msix `
             --title "EzDesk $env:GITHUB_REF_NAME" --notes-file .github\release-notes.md
 
   reports:
