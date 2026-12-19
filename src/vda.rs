@@ -11,13 +11,9 @@ use crate::desktops::Adapter;
 use crate::hold::Hwnd;
 use crate::win;
 use std::cell::Cell;
-use std::os::windows::process::CommandExt;
-use std::process::Command;
-use std::time::Duration;
 use windows::core::PCSTR;
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_D, VK_LCONTROL, VK_LEFT, VK_LWIN, VK_RIGHT};
 
 type FnInt = unsafe extern "system" fn() -> i32;
 type FnHwnd = unsafe extern "system" fn(isize) -> i32;
@@ -80,36 +76,6 @@ fn proc(h: HMODULE, name: &str) -> Option<unsafe extern "system" fn() -> isize> 
     unsafe { GetProcAddress(h, PCSTR(n.as_ptr())) }
 }
 
-/// Runs in the child process: a few calls into the DLL. Exit code 0 = it answered (even "not
-/// ready yet", -1), anything else = it crashed. what: "dll", or "native" (winvd: 0 only when it
-/// sees desktops, so a build it doesn't know falls back to the DLL).
-pub fn probe(build: u32, what: &str) -> i32 {
-    if what == "native" {
-        return if crate::native::NativeAdapter::new().count() > 0 { 0 } else { 3 };
-    }
-    match VdaAdapter::load(build) {
-        Ok(a) => {
-            let _ = (a.count(), a.current());
-            0
-        }
-        Err(_) => 2,
-    }
-}
-
-/// Asks a child process to try "dll" or "native". true = safe to use here.
-pub fn probe_ok(what: &str) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return true };
-    let Ok(mut child) = Command::new(exe).args(["--probe", what]).creation_flags(0x0800_0000).spawn() else { return true }; // CREATE_NO_WINDOW
-    for _ in 0..100 {
-        if let Ok(Some(status)) = child.try_wait() {
-            return status.code() == Some(0);
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let _ = child.kill(); // hung for 5 s: Windows isn't ready, not a crash; the DLL is tried anyway
-    what == "dll"
-}
-
 impl Adapter for VdaAdapter {
     fn broken(&self) -> bool {
         self.broken.get()
@@ -144,15 +110,6 @@ impl Adapter for VdaAdapter {
         if let Some(f) = self.unpin {
             unsafe { f(hwnd) };
         }
-    }
-    fn slide_left(&self) {
-        win::press(&[VK_LCONTROL, VK_LWIN, VK_LEFT]);
-    }
-    fn slide_right(&self) {
-        win::press(&[VK_LCONTROL, VK_LWIN, VK_RIGHT]);
-    }
-    fn slide_new(&self) {
-        win::press(&[VK_LCONTROL, VK_LWIN, VK_D]); // makes one at the end and slides there, on Windows 10 too
     }
     fn go_to(&self, i: i32) {
         if let Some(f) = self.go_to {

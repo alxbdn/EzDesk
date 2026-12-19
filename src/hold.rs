@@ -8,6 +8,11 @@
 //! Phases: idle → pressed (button down on a title bar, Windows hasn't seen it move) → dragging
 //! (Windows is moving it) → idle. A drag can also start without a press (the press wasn't seen).
 
+use crate::bumps::{BumpSurface, EdgeState};
+use crate::desktops::{Adapter, Desktops};
+use crate::held::{HeldWindow, WinOps};
+use windows::Win32::Foundation::RECT;
+
 /// Held this long, moving or not: the side bumps come up.
 pub const OPEN_MS: u64 = 300;
 /// In a side bump this long: switch (macOS's workspaces-edge-delay).
@@ -162,6 +167,136 @@ impl HoldGesture {
     }
 }
 
+/// Deep hold-and-carry session: owns gesture timing, held-window border lighting (restored on
+/// release and Drop), and edge-drop proximity/contact/rendering behind narrow seams.
+pub struct HoldSession<O: WinOps, B: BumpSurface> {
+    gesture: HoldGesture,
+    held: HeldWindow<O>,
+    edge: EdgeState,
+    surface: B,
+    pinned: bool,
+}
+
+impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
+    pub fn new(ops: O, surface: B, scale: f64) -> Self {
+        HoldSession {
+            gesture: HoldGesture::new(),
+            held: HeldWindow::new(ops),
+            edge: EdgeState::new(scale),
+            surface,
+            pinned: false,
+        }
+    }
+
+    pub fn active(&self) -> bool {
+        self.gesture.phase != Phase::Idle
+    }
+
+    pub fn warm(&mut self) {
+        self.surface.warm();
+    }
+
+    pub fn press(&mut self, hwnd: Hwnd, x: i32, y: i32, now: u64) -> bool {
+        if self.active() {
+            return false;
+        }
+        let _ = self.gesture.press(hwnd, x, y, now);
+        self.active()
+    }
+
+    pub fn drag_start<A: Adapter>(&mut self, hwnd: Hwnd, x: i32, y: i32, now: u64, desk: &Desktops<A>) {
+        for it in self.gesture.drag_start(hwnd, x, y, now) {
+            if let Intent::Carry(h) = it {
+                // Pin at drag start, not at the switch: pinning right before a slide makes the
+                // window leave with the old desktop and pop back.
+                desk.pin(h);
+            }
+        }
+    }
+
+    /// Ends a window drag; returns `Some((hwnd, carried))` when the caller should complete the
+    /// drop after leaving the WinEvent callback.
+    pub fn drag_end(&mut self, hwnd: Hwnd) -> Option<(Hwnd, bool)> {
+        let mut dropped = None;
+        for it in self.gesture.drag_end(hwnd) {
+            if let Intent::Drop { hwnd, carried } = it {
+                self.hide_bumps();
+                self.held.release();
+                dropped = Some((hwnd, carried));
+            }
+        }
+        dropped
+    }
+
+    /// Every 15 ms while active: draws the edge drops first, pins them once, updates the held
+    /// window's border, then advances the gesture so a desktop switch never happens mid-frame.
+    pub fn tick<A: Adapter>(&mut self, x: i32, now: u64, down: bool, work_area: impl FnOnce(i32, i32) -> RECT, desk: &Desktops<A>) -> bool {
+        if !self.active() {
+            return false;
+        }
+        let edge_contact = if self.edge.is_open() {
+            let (cur, count) = (desk.current(), desk.count());
+            let gesture = &self.gesture;
+            let (draws, contact) = self.edge.step(x, now, cur, count, |side| gesture.edge_fill(side, now));
+            let work = self.edge.work();
+            for (i, d) in draws.iter().enumerate() {
+                match d {
+                    Some(draw) => self.surface.render(i, draw, work, now),
+                    None => self.surface.hide_side(i),
+                }
+            }
+            if !self.pinned {
+                self.pinned = self.surface.hwnds().iter().all(|&h| desk.pin(h));
+            }
+            contact
+        } else {
+            0
+        };
+        self.held.frame(now);
+        let intents = self.gesture.tick(Frame { now, down, open: self.edge.is_open(), edge: edge_contact });
+        let mut work_area = Some(work_area);
+        for it in intents {
+            match it {
+                Intent::Open { hwnd, x, y } => {
+                    let work = work_area.take().map(|f| f(x, y)).unwrap_or_default();
+                    self.edge.open(work, now, desk.current() == 0);
+                    self.held.grab(hwnd, now);
+                }
+                Intent::Carry(h) => {
+                    desk.pin(h);
+                }
+                Intent::Close => {
+                    self.hide_bumps();
+                    self.held.release();
+                }
+                Intent::Step(side) => {
+                    if desk.slide(side, true) {
+                        self.edge.bounce(side);
+                    }
+                }
+                Intent::Drop { .. } => {}
+            }
+        }
+        self.active()
+    }
+
+    /// Never leave a window pinned to every desktop, or lit, behind us.
+    pub fn shut_down<A: Adapter>(&mut self, desk: &Desktops<A>) {
+        let h = self.gesture.dragging();
+        if h != 0 {
+            desk.drop_here(h, true);
+        }
+        self.gesture.clear();
+        self.held.release();
+        self.hide_bumps();
+    }
+
+    fn hide_bumps(&mut self) {
+        self.edge.hide();
+        self.surface.hide_all();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +388,97 @@ mod tests {
         h.press(1, 0, 0, 0);
         h.press(2, 0, 0, 50);
         assert_eq!(h.hwnd, 1);
+    }
+
+    #[test]
+    fn session_end_to_end_pins_once_steps_bounces_and_restores_on_drop() {
+        use crate::bumps::EdgeDraw;
+        use crate::desktops::fake::FakeDesktops;
+        use std::cell::RefCell;
+
+        use std::rc::Rc;
+
+        type BorderLog = Rc<RefCell<Vec<(Hwnd, Option<u32>)>>>;
+        struct FakeOps {
+            borders: BorderLog,
+        }
+        impl WinOps for FakeOps {
+            fn can_border(&self) -> bool { true }
+            fn pos(&self, _: Hwnd) -> Option<(i32, i32, i32, i32)> { Some((100, 100, 800, 600)) }
+            fn border(&self, hwnd: Hwnd, rgb: Option<u32>) { self.borders.borrow_mut().push((hwnd, rgb)); }
+        }
+
+        #[derive(Default)]
+        struct FakeSurface {
+            renders: usize,
+            hidden: usize,
+            last_right: Option<EdgeDraw>,
+        }
+        impl BumpSurface for FakeSurface {
+            fn hwnds(&self) -> [isize; 2] { [91, 92] }
+            fn warm(&mut self) {}
+            fn hide_side(&mut self, _: usize) {}
+            fn hide_all(&mut self) { self.hidden += 1; }
+            fn render(&mut self, i: usize, d: &EdgeDraw, _: RECT, _: u64) {
+                self.renders += 1;
+                if i == 1 {
+                    self.last_right = Some(*d);
+                }
+            }
+        }
+
+        let borders = Rc::new(RefCell::new(vec![]));
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let desk = Desktops::new(FakeDesktops::new(2, 0));
+        let mut s = HoldSession::new(FakeOps { borders: borders.clone() }, FakeSurface::default(), 1.0);
+
+        assert!(s.press(7, 500, 50, 0));
+        s.drag_start(7, 510, 50, 100, &desk);
+        assert!(s.tick(510, 300, true, |_, _| work, &desk));
+        assert!(s.edge.is_open());
+
+        // Enter right edge at t=500 -> bumps pinned once, render happens; still at t=700 -> border lights
+        s.tick(1915, 500, true, |_, _| work, &desk);
+        assert!(s.pinned);
+        assert_eq!(s.surface.renders, 1);
+        assert_eq!(s.surface.last_right.unwrap().label, Some(2));
+        s.tick(1915, 700, true, |_, _| work, &desk);
+        assert!(matches!(borders.borrow().last(), Some(&(7, Some(_)))));
+
+        // Still in right edge at t=1250 (750 ms later) -> slides right to desktop 1 & bounces
+        s.tick(1915, 1250, true, |_, _| work, &desk);
+        assert_eq!(desk.current(), 1);
+        assert_eq!(desk.a.says(), "pin 7, pin 91, pin 92, right");
+
+        // End drag -> returns deferred drop, hides bumps, restores default border
+        assert_eq!(s.drag_end(7), Some((7, true)));
+        assert!(!s.active());
+        assert_eq!(s.surface.hidden, 1);
+        assert_eq!(borders.borrow().last(), Some(&(7, None)));
+    }
+
+    #[test]
+    fn session_shut_down_unpins_dragged_window() {
+        use crate::desktops::fake::FakeDesktops;
+        struct NoopOps;
+        impl WinOps for NoopOps {
+            fn can_border(&self) -> bool { false }
+            fn pos(&self, _: Hwnd) -> Option<(i32, i32, i32, i32)> { None }
+            fn border(&self, _: Hwnd, _: Option<u32>) {}
+        }
+        struct NoopSurface;
+        impl BumpSurface for NoopSurface {
+            fn hwnds(&self) -> [isize; 2] { [1, 2] }
+            fn warm(&mut self) {}
+            fn hide_side(&mut self, _: usize) {}
+            fn hide_all(&mut self) {}
+            fn render(&mut self, _: usize, _: &crate::bumps::EdgeDraw, _: RECT, _: u64) {}
+        }
+        let desk = Desktops::new(FakeDesktops::new(2, 1));
+        let mut s = HoldSession::new(NoopOps, NoopSurface, 1.0);
+        s.drag_start(42, 0, 0, 0, &desk);
+        s.shut_down(&desk);
+        assert!(!s.active());
+        assert_eq!(desk.a.says(), "pin 42, move 42 1, unpin 42");
     }
 }

@@ -311,7 +311,7 @@ mod tests {
                 let c = |s: u32| (((p >> s) & 0xFF) + bg * (255 - a) / 255).min(255) as u8;
                 out.extend_from_slice(&[c(0), c(8), c(16)]);
             }
-            out.extend(std::iter::repeat(0u8).take(row - n * 3));
+            out.extend(std::iter::repeat_n(0u8, row - n * 3));
         }
         std::fs::write(path, out).unwrap();
     }

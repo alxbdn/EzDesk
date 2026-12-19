@@ -1,16 +1,30 @@
 //! EzDesk's tray icon menu: shadcn/ui's dropdown menu in its dark "zinc" theme, a check for the
 //! options that are on, greyed items that can't be used, and EzDesk's flowing light round the item
 //! under the mouse.
-//! Keyboard: ↑ ↓ to move, Enter to choose, Esc to close; clicking anywhere else closes it.
+//! Keyboard: ↑ ↓ to move, Enter/Space to choose, Esc to close; clicking anywhere else closes it.
 //!
-//! `layout`, `hit`, `next` and `place` are pure (and tested); `Menu` owns the window and draws it.
+//! `Menu` owns its Win32 window, window procedure, timer, and Direct2D rendering. Callers only
+//! open or close it and receive [`WM_MENU_SELECT`] with the chosen item id in `wParam`.
 
-use crate::ui::{self, color, rounded, R, BG, BORDER, DISABLED, FG, SECONDARY};
-use crate::win;
-use windows::Win32::Foundation::{HWND, RECT};
+use crate::ui::{self, color, rounded, BG, BORDER, DISABLED, FG, R, SECONDARY};
+use crate::win::{self, pcw, wide};
+use std::cell::RefCell;
+use std::sync::Once;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+/// Posted to the menu's owner window when an item is chosen (`wParam` = item id).
+pub const WM_MENU_SELECT: u32 = WM_APP + 13;
+
+const WM_MOUSELEAVE_: u32 = 0x02A3;
+const WM_CLOSE_MENU: u32 = WM_APP + 12;
+const CLASS: &str = "EzDeskMenu";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Entry {
@@ -54,21 +68,18 @@ impl Entry {
     }
 }
 
-
 // ---------------------------------------------------------------------
-//  Layout (pure)
+//  Pure layout & interaction state machine
 // ---------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Layout {
-    pub w: f32,
-    pub h: f32,
-    /// One per entry.
-    pub rows: Vec<R>,
+struct Layout {
+    w: f32,
+    h: f32,
+    rows: Vec<R>,
 }
 
-/// Rows top to bottom; label_w: each entry's text width (0 for separators). s: the display scale.
-pub fn layout(entries: &[Entry], label_w: &[f32], s: f32) -> Layout {
+fn layout(entries: &[Entry], label_w: &[f32], s: f32) -> Layout {
     let (pad, item_h, sep_h, check, right) = (4.0 * s, 32.0 * s, 9.0 * s, 32.0 * s, 24.0 * s);
     let widest = label_w.iter().copied().fold(0.0, f32::max);
     let w = (check + widest + right + 2.0 * pad).max(200.0 * s).ceil();
@@ -85,13 +96,11 @@ pub fn layout(entries: &[Entry], label_w: &[f32], s: f32) -> Layout {
     Layout { w, h: (y + pad).ceil(), rows }
 }
 
-/// The usable item at (x, y), if any.
-pub fn hit(l: &Layout, entries: &[Entry], x: f32, y: f32) -> Option<usize> {
+fn hit(l: &Layout, entries: &[Entry], x: f32, y: f32) -> Option<usize> {
     l.rows.iter().position(|r| r.contains(x, y)).filter(|&i| entries[i].usable())
 }
 
-/// The next usable item down (dir 1) or up (-1) from `from`, going round.
-pub fn next(entries: &[Entry], from: Option<usize>, dir: i32) -> Option<usize> {
+fn next(entries: &[Entry], from: Option<usize>, dir: i32) -> Option<usize> {
     let n = entries.len() as i32;
     let mut i = from.map_or(if dir > 0 { -1 } else { n }, |f| f as i32);
     for _ in 0..n {
@@ -103,20 +112,114 @@ pub fn next(entries: &[Entry], from: Option<usize>, dir: i32) -> Option<usize> {
     None
 }
 
-/// Where a w × h menu opens for a click at (x, y): down and right of it, else flipped so it stays on
-/// the screen's work area (above the cursor for a taskbar at the bottom, below for one at the top).
-pub fn place(w: i32, h: i32, x: i32, y: i32, work: RECT) -> (i32, i32) {
+fn place(w: i32, h: i32, x: i32, y: i32, work: RECT) -> (i32, i32) {
     let px = if x + w <= work.right { x } else { x - w };
     let py = if y + h <= work.bottom { y } else { y - h };
     (px.max(work.left).min((work.right - w).max(work.left)), py.max(work.top).min((work.bottom - h).max(work.top)))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    None,
+    Redraw,
+    Close,
+    Select(usize),
+}
+
+#[derive(Default)]
+struct Interaction {
+    entries: Vec<Entry>,
+    layout: Layout,
+    hover: Option<usize>,
+    shown: bool,
+}
+
+impl Interaction {
+    fn open(&mut self, entries: Vec<Entry>, widths: &[f32], s: f32) {
+        self.layout = layout(&entries, widths, s);
+        self.entries = entries;
+        self.hover = None;
+        self.shown = true;
+    }
+
+    fn close(&mut self) -> bool {
+        if !self.shown {
+            return false;
+        }
+        self.shown = false;
+        self.hover = None;
+        true
+    }
+
+    fn mouse_move(&mut self, x: f32, y: f32) -> bool {
+        let h = hit(&self.layout, &self.entries, x, y);
+        if h != self.hover {
+            self.hover = h;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn mouse_leave(&mut self) -> bool {
+        if self.hover.is_some() {
+            self.hover = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn click(&mut self, x: f32, y: f32) -> Option<usize> {
+        let i = hit(&self.layout, &self.entries, x, y)?;
+        let id = self.id_of(i)?;
+        self.close();
+        Some(id)
+    }
+
+    fn key(&mut self, vk: u16) -> Action {
+        match vk {
+            0x1B => {
+                self.close();
+                Action::Close
+            }
+            0x26 | 0x28 => {
+                let dir = if vk == 0x28 { 1 } else { -1 };
+                let n = next(&self.entries, self.hover, dir);
+                if n != self.hover {
+                    self.hover = n;
+                    Action::Redraw
+                } else {
+                    Action::None
+                }
+            }
+            0x0D | 0x20 => {
+                if let Some(id) = self.hover.and_then(|i| self.id_of(i)) {
+                    self.close();
+                    Action::Select(id)
+                } else {
+                    Action::None
+                }
+            }
+            _ => Action::None,
+        }
+    }
+
+    fn id_of(&self, i: usize) -> Option<usize> {
+        match self.entries.get(i) {
+            Some(Entry::Item { id, enabled: true, .. }) => Some(*id),
+            _ => None,
+        }
+    }
+}
+
 // ---------------------------------------------------------------------
-//  The window
+//  The self-contained Win32 window
 // ---------------------------------------------------------------------
 
-pub struct Menu {
-    pub hwnd: HWND,
+struct Inner {
+    hwnd: HWND,
+    owner: HWND,
     s: f32,
     d2d: ID2D1Factory,
     dw: IDWriteFactory,
@@ -124,25 +227,18 @@ pub struct Menu {
     stops: Option<ID2D1GradientStopCollection>,
     text: IDWriteTextFormat,
     text_bold: IDWriteTextFormat,
-    pub entries: Vec<Entry>,
-    pub layout: Layout,
-    pub hover: Option<usize>,
-    pub shown: bool,
+    state: Interaction,
 }
 
-impl Menu {
-    /// hwnd: the menu's window, made by the app (it owns the window procedure).
-    pub fn new(hwnd: HWND, s: f32) -> Option<Self> {
-        unsafe {
-            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
-            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
-            let text = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_NORMAL)?;
-            let text_bold = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
-            ui::style_window(hwnd);
-            Some(Menu { hwnd, s, d2d, dw, rt: None, stops: None, text, text_bold, entries: vec![], layout: Layout::default(), hover: None, shown: false })
-        }
-    }
+thread_local! {
+    static MENU: RefCell<Option<Inner>> = const { RefCell::new(None) };
+}
 
+fn with_inner<R>(f: impl FnOnce(&mut Inner) -> R) -> Option<R> {
+    MENU.with(|m| m.try_borrow_mut().ok().and_then(|mut m| m.as_mut().map(f)))
+}
+
+impl Inner {
     fn width_of(&self, s: &str, bold: bool) -> f32 {
         let t: Vec<u16> = s.encode_utf16().collect();
         let f = if bold { &self.text_bold } else { &self.text };
@@ -155,8 +251,7 @@ impl Menu {
         .unwrap_or(s.len() as f32 * 7.0 * self.s)
     }
 
-    /// Opens it at the cursor (x, y), in front, with the keyboard.
-    pub fn open(&mut self, entries: Vec<Entry>, x: i32, y: i32) {
+    fn open(&mut self, entries: Vec<Entry>, x: i32, y: i32) {
         let widths: Vec<f32> = entries
             .iter()
             .map(|e| match e {
@@ -164,53 +259,41 @@ impl Menu {
                 Entry::Sep => 0.0,
             })
             .collect();
-        self.layout = layout(&entries, &widths, self.s);
-        self.entries = entries;
-        self.hover = None;
-        let (w, h) = (self.layout.w as i32, self.layout.h as i32);
+        self.state.open(entries, &widths, self.s);
+        let (w, h) = (self.state.layout.w as i32, self.state.layout.h as i32);
         let (px, py) = place(w, h, x, y, win::work_area_at(x, y));
         unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::*;
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, px, py, w, h, SWP_SHOWWINDOW);
             let _ = SetForegroundWindow(self.hwnd); // keys come here; clicking elsewhere deactivates it, and it closes
             SetTimer(self.hwnd, 1, 16, None); // the light round the item under the mouse flows on
         }
-        self.shown = true;
         self.ensure_target(w as u32, h as u32);
         self.redraw();
     }
 
-    pub fn close(&mut self) {
-        if !self.shown {
-            return;
-        }
-        self.shown = false;
-        self.hover = None;
+    fn hide_window(&self) {
         unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::*;
             let _ = KillTimer(self.hwnd, 1);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
 
-    pub fn set_hover(&mut self, h: Option<usize>) {
-        if h != self.hover {
-            self.hover = h;
-            self.redraw();
+    fn close(&mut self) {
+        if self.state.close() {
+            self.hide_window();
         }
     }
 
-    /// The id of entry i, if it can be chosen.
-    pub fn id_of(&self, i: usize) -> Option<usize> {
-        match self.entries.get(i) {
-            Some(Entry::Item { id, enabled: true, .. }) => Some(*id),
-            _ => None,
-        }
-    }
-
-    pub fn redraw(&self) {
+    fn notify_select(&self, id: usize) {
+        self.hide_window();
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(self.hwnd, None, false);
+            let _ = PostMessageW(self.owner, WM_MENU_SELECT, WPARAM(id), LPARAM(0));
+        }
+    }
+
+    fn redraw(&self) {
+        unsafe {
+            let _ = InvalidateRect(self.hwnd, None, false);
         }
     }
 
@@ -228,7 +311,7 @@ impl Menu {
         self.stops = self.rt.as_ref().and_then(|rt| ui::glow_stops(rt));
     }
 
-    pub fn paint(&mut self) {
+    fn paint(&mut self) {
         let Some(rt) = self.rt.clone() else { return };
         let s = self.s;
         unsafe {
@@ -238,14 +321,14 @@ impl Menu {
             rt.Clear(Some(&color(BG)));
             let brush = |c: u32| rt.CreateSolidColorBrush(&color(c), None).ok();
             if let (Some(fg), Some(dis), Some(hov), Some(line)) = (brush(FG), brush(DISABLED), brush(SECONDARY), brush(BORDER)) {
-                for (i, (e, r)) in self.entries.iter().zip(&self.layout.rows).enumerate() {
+                for (i, (e, r)) in self.state.entries.iter().zip(&self.state.layout.rows).enumerate() {
                     match e {
                         Entry::Sep => {
                             let y = (r.y + r.h / 2.0).round() + 0.5;
-                            let _ = rt.DrawLine(D2D_POINT_2F { x: 0.0, y }, D2D_POINT_2F { x: self.layout.w, y }, &line, 1.0, None);
+                            rt.DrawLine(D2D_POINT_2F { x: 0.0, y }, D2D_POINT_2F { x: self.state.layout.w, y }, &line, 1.0, None);
                         }
                         Entry::Item { label, checked, enabled, bold, ok, .. } => {
-                            if self.hover == Some(i) {
+                            if self.state.hover == Some(i) {
                                 rt.FillRoundedRectangle(&rounded(r, 4.0 * s), &hov);
                                 if let Some(st) = &self.stops {
                                     ui::aura(&rt, st, r, 4.0 * s, 6, s);
@@ -253,16 +336,14 @@ impl Menu {
                             }
                             let pen = if *enabled { &fg } else { &dis };
                             if *ok {
-                                // Windows' setting is right: a check in EzDesk's flowing light
                                 if let Some(st) = &self.stops {
                                     ui::glow_check(&rt, st, r.x + 16.0 * s, r.y + r.h / 2.0, 10.0 * s, s);
                                 }
                             } else if *checked {
-                                // a check, drawn: ✓
                                 let (cx, cy) = (r.x + 16.0 * s, r.y + r.h / 2.0);
                                 let p = |dx: f32, dy: f32| D2D_POINT_2F { x: cx + dx * s, y: cy + dy * s };
-                                let _ = rt.DrawLine(p(-4.5, 0.5), p(-1.5, 3.5), pen, 1.6 * s, None);
-                                let _ = rt.DrawLine(p(-1.5, 3.5), p(4.5, -3.5), pen, 1.6 * s, None);
+                                rt.DrawLine(p(-4.5, 0.5), p(-1.5, 3.5), pen, 1.6 * s, None);
+                                rt.DrawLine(p(-1.5, 3.5), p(4.5, -3.5), pen, 1.6 * s, None);
                             }
                             let t = R { x: r.x + 32.0 * s - 4.0 * s, w: r.w - 32.0 * s, ..*r };
                             ui::text(&rt, label, if *bold { &self.text_bold } else { &self.text }, &t, pen);
@@ -273,6 +354,135 @@ impl Menu {
             if rt.EndDraw(None, None).is_err() {
                 self.rt = None; // device lost: made again next time
             }
+        }
+    }
+}
+
+unsafe extern "system" fn menu_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let at = || ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32);
+    match msg {
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            BeginPaint(h, &mut ps);
+            with_inner(|m| m.paint());
+            let _ = EndPaint(h, &ps);
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_TIMER => {
+            with_inner(|m| {
+                if m.state.hover.is_some() {
+                    m.redraw();
+                }
+            });
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            let (x, y) = at();
+            with_inner(|m| {
+                if m.state.mouse_move(x, y) {
+                    m.redraw();
+                }
+            });
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: h,
+                dwHoverTime: 0,
+            };
+            let _ = TrackMouseEvent(&mut tme);
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE_ => {
+            with_inner(|m| {
+                if m.state.mouse_leave() {
+                    m.redraw();
+                }
+            });
+            LRESULT(0)
+        }
+        WM_LBUTTONUP | WM_RBUTTONUP => {
+            let (x, y) = at();
+            with_inner(|m| {
+                if let Some(id) = m.state.click(x, y) {
+                    m.notify_select(id);
+                }
+            });
+            LRESULT(0)
+        }
+        WM_KEYDOWN => {
+            with_inner(|m| match m.state.key(wp.0 as u16) {
+                Action::None => {}
+                Action::Redraw => m.redraw(),
+                Action::Close => m.hide_window(),
+                Action::Select(id) => m.notify_select(id),
+            });
+            LRESULT(0)
+        }
+        WM_ACTIVATE => {
+            if wp.0 & 0xFFFF == 0 {
+                let _ = PostMessageW(h, WM_CLOSE_MENU, WPARAM(0), LPARAM(0)); // out of the activation first
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE_MENU => {
+            with_inner(|m| m.close());
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(h, msg, wp, lp),
+    }
+}
+
+pub struct Menu {
+    hwnd: HWND,
+}
+
+impl Menu {
+    /// Creates the menu's hidden popup window; selections are posted to `owner` via [`WM_MENU_SELECT`].
+    pub fn new(owner: HWND, s: f32) -> Option<Self> {
+        static REGISTER: Once = Once::new();
+        let class = wide(CLASS);
+        unsafe {
+            let inst = GetModuleHandleW(None).unwrap_or_default();
+            REGISTER.call_once(|| {
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(menu_proc),
+                    hInstance: inst.into(),
+                    lpszClassName: pcw(&class),
+                    hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+                    ..Default::default()
+                };
+                RegisterClassW(&wc);
+            });
+            let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, pcw(&class), None, WS_POPUP, 0, 0, 0, 0, None, None, inst, None).ok()?;
+            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
+            let text = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_NORMAL)?;
+            let text_bold = ui::text_format(&dw, 13.0 * s, DWRITE_FONT_WEIGHT_SEMI_BOLD)?;
+            ui::style_window(hwnd);
+            MENU.with(|m| {
+                *m.borrow_mut() = Some(Inner { hwnd, owner, s, d2d, dw, rt: None, stops: None, text, text_bold, state: Interaction::default() });
+            });
+            Some(Menu { hwnd })
+        }
+    }
+
+    pub fn open(&self, entries: Vec<Entry>, x: i32, y: i32) {
+        with_inner(|m| m.open(entries, x, y));
+    }
+
+    pub fn close(&self) {
+        with_inner(|m| m.close());
+    }
+}
+
+impl Drop for Menu {
+    fn drop(&mut self) {
+        MENU.with(|m| {
+            *m.borrow_mut() = None;
+        });
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
         }
     }
 }
@@ -325,5 +535,35 @@ mod tests {
         let work = RECT { left: 0, top: 48, right: 1920, bottom: 1080 };
         assert_eq!(place(240, 300, 1000, 60, work), (1000, 60), "taskbar at the top: below the cursor");
         assert_eq!(place(240, 300, 1900, 1000, work), (1660, 700), "bottom right: up and left");
+    }
+
+    #[test]
+    fn full_menu_interaction_via_mouse_and_keyboard() {
+        let mut m = Interaction::default();
+        m.open(tray(), &[60.0; 6], 1.0);
+        assert!(m.shown);
+
+        // Hover over separator does nothing; hover over item 2 selects hover index 2
+        let sep = m.layout.rows[1];
+        assert!(!m.mouse_move(sep.x + 5.0, sep.y + sep.h / 2.0));
+        let item2 = m.layout.rows[2];
+        assert!(m.mouse_move(item2.x + 5.0, item2.y + item2.h / 2.0));
+        assert_eq!(m.hover, Some(2));
+        assert!(m.mouse_leave());
+        assert_eq!(m.hover, None);
+
+        // Arrow down to 0, then down to 2, then Enter picks id 2 and closes
+        assert_eq!(m.key(0x28), Action::Redraw);
+        assert_eq!(m.key(0x28), Action::Redraw);
+        assert_eq!(m.key(0x0D), Action::Select(2));
+        assert!(!m.shown);
+
+        // Re-open, click disabled item does nothing, Esc closes
+        m.open(tray(), &[60.0; 6], 1.0);
+        let disabled = m.layout.rows[3];
+        assert_eq!(m.click(disabled.x + 5.0, disabled.y + disabled.h / 2.0), None);
+        assert!(m.shown);
+        assert_eq!(m.key(0x1B), Action::Close);
+        assert!(!m.shown);
     }
 }

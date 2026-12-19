@@ -124,16 +124,31 @@ impl Layered {
         self.dc
     }
 
-    /// Its window and its pixels, freed (for one made for a moment).
+    /// Its window and its pixels, freed (idempotent; also called on Drop).
     pub fn destroy(&mut self) {
+        if self.hwnd.is_invalid() && self.dc.is_invalid() {
+            return;
+        }
         use windows::Win32::Graphics::Gdi::{DeleteDC, DeleteObject, GetCurrentObject, OBJ_BITMAP};
         unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.hwnd);
-            let bmp = GetCurrentObject(self.dc, OBJ_BITMAP);
-            let _ = DeleteDC(self.dc);
-            let _ = DeleteObject(bmp);
+            if !self.hwnd.is_invalid() {
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(self.hwnd);
+            }
+            if !self.dc.is_invalid() {
+                let bmp = GetCurrentObject(self.dc, OBJ_BITMAP);
+                let _ = DeleteDC(self.dc);
+                let _ = DeleteObject(bmp);
+            }
         }
+        self.hwnd = HWND::default();
+        self.dc = HDC::default();
         self.bits = std::ptr::null_mut();
         self.visible = false;
+    }
+}
+
+impl Drop for Layered {
+    fn drop(&mut self) {
+        self.destroy();
     }
 }

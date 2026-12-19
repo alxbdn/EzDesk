@@ -8,6 +8,10 @@
 
 use crate::glow;
 use crate::hold::Hwnd;
+use crate::win;
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
+use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
 /// The border changes only after the window has been still this long, and this often at most.
 pub const STILL_MS: u64 = 120;
@@ -22,9 +26,39 @@ pub trait WinOps {
     fn border(&self, hwnd: Hwnd, rgb: Option<u32>);
 }
 
+/// Win32 DWM adapter: DWMWA_BORDER_COLOR (34) on Windows 11.
+pub struct Dwm {
+    can: bool,
+}
+
+impl Dwm {
+    pub fn new(can: bool) -> Self {
+        Dwm { can }
+    }
+}
+
+impl WinOps for Dwm {
+    fn can_border(&self) -> bool {
+        self.can
+    }
+    fn pos(&self, h: Hwnd) -> Option<(i32, i32, i32, i32)> {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(win::hwnd(h), &mut r) }.ok().map(|_| (r.left, r.top, r.right, r.bottom))
+    }
+    fn border(&self, h: Hwnd, rgb: Option<u32>) {
+        let colorref: u32 = match rgb {
+            None => 0xFFFF_FFFF, // DWMWA_COLOR_DEFAULT
+            Some(c) => ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF),
+        };
+        unsafe {
+            let _ = DwmSetWindowAttribute(win::hwnd(h), DWMWINDOWATTRIBUTE(34), &colorref as *const u32 as *const _, 4);
+        }
+    }
+}
+
 pub struct HeldWindow<O: WinOps> {
-    pub ops: O,
-    pub hwnd: Hwnd,
+    ops: O,
+    hwnd: Hwnd,
     lit: bool,
     color: Option<u32>,
     geo: Option<(i32, i32, i32, i32)>,
@@ -78,6 +112,12 @@ impl<O: WinOps> HeldWindow<O> {
         self.color = None;
         self.geo = None;
         self.border_at = 0;
+    }
+}
+
+impl<O: WinOps> Drop for HeldWindow<O> {
+    fn drop(&mut self) {
+        self.release();
     }
 }
 
@@ -151,5 +191,25 @@ mod tests {
         w.grab(6, 500);
         assert_eq!(w.ops.borders.borrow().get(&5), Some(&None));
         assert_eq!(w.hwnd, 6);
+    }
+
+    #[test]
+    fn drop_restores_border_automatically() {
+        use std::rc::Rc;
+        struct Shared(Rc<RefCell<Option<Option<u32>>>>);
+        impl WinOps for Shared {
+            fn can_border(&self) -> bool { true }
+            fn pos(&self, _: Hwnd) -> Option<(i32, i32, i32, i32)> { Some((0, 0, 800, 600)) }
+            fn border(&self, _: Hwnd, rgb: Option<u32>) { *self.0.borrow_mut() = Some(rgb); }
+        }
+        let last = Rc::new(RefCell::new(None));
+        {
+            let mut w = HeldWindow::new(Shared(last.clone()));
+            w.grab(5, 0);
+            w.frame(200);
+            w.frame(400);
+            assert!(matches!(*last.borrow(), Some(Some(_))));
+        }
+        assert_eq!(*last.borrow(), Some(None), "Drop must restore default border");
     }
 }
