@@ -1,13 +1,13 @@
-# Makes the package logos from the EzDesk app icon (brand\ezdesk-1080.png, rendered from brand\ezdesk.svg).
-# Usage: .\make-store-assets.ps1 -OutDir <folder>
+# Makes the Microsoft Store, Start menu, and Apps list logos from brand\ezdesk-1080.png (Logo A).
+# Generates standard scales plus Windows 11 targetsize + unplated variants so the icon renders
+# full-bleed without a background plate in the Start menu, Apps list, and taskbar.
+# Usage: .\store\make-store-assets.ps1 -OutDir <folder>
 param([Parameter(Mandatory)] [string]$OutDir)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $master = Join-Path (Split-Path $PSScriptRoot) 'brand\ezdesk-1080.png'
 
-# $fill: how much of the canvas the icon covers. The icon already has a small margin of its own,
-# so the small logos use the full canvas and the Start tile keeps some breathing room.
 function New-Logo([int]$s, [double]$fill, [string]$path) {
     $src = [System.Drawing.Image]::FromFile($master)
     $bmp = New-Object System.Drawing.Bitmap $s, $s, ([System.Drawing.Imaging.PixelFormat]::Format32bppPArgb)
@@ -21,7 +21,19 @@ function New-Logo([int]$s, [double]$fill, [string]$path) {
     $bmp.Dispose()
 }
 
-New-Logo 150 0.80 (Join-Path $OutDir 'Square150x150Logo.png')   # Start menu tile
-New-Logo 44  1.00 (Join-Path $OutDir 'Square44x44Logo.png')     # Start menu list, taskbar
-New-Logo 50  1.00 (Join-Path $OutDir 'StoreLogo.png')           # Store / installer
+# Start menu tile & Store logos (100% and 200% DPI)
+New-Logo 150 0.80 (Join-Path $OutDir 'Square150x150Logo.png')
+New-Logo 300 0.80 (Join-Path $OutDir 'Square150x150Logo.scale-200.png')
+New-Logo 44  1.00 (Join-Path $OutDir 'Square44x44Logo.png')
+New-Logo 88  1.00 (Join-Path $OutDir 'Square44x44Logo.scale-200.png')
+New-Logo 50  1.00 (Join-Path $OutDir 'StoreLogo.png')
+New-Logo 100 1.00 (Join-Path $OutDir 'StoreLogo.scale-200.png')
+
+# Apps list & taskbar targetsize + unplated variants (Windows 10/11 Start & taskbar)
+foreach ($sz in @(16, 24, 32, 48, 256)) {
+    New-Logo $sz 1.00 (Join-Path $OutDir "Square44x44Logo.targetsize-$sz.png")
+    New-Logo $sz 1.00 (Join-Path $OutDir "Square44x44Logo.altform-unplated_targetsize-$sz.png")
+    New-Logo $sz 1.00 (Join-Path $OutDir "Square44x44Logo.altform-lightunplated_targetsize-$sz.png")
+}
+
 Get-ChildItem $OutDir -Filter *.png | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }

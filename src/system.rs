@@ -273,7 +273,7 @@ pub fn tray_key_promoted(key: &str) -> bool {
 
 /// Splits a `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}\rest` known-folder path without panicking on
 /// short or non-ASCII strings.
-fn parse_known_folder(path: &str) -> Option<(&str, &str)> {
+pub(crate) fn parse_known_folder(path: &str) -> Option<(&str, &str)> {
     if !path.starts_with('{') || path.len() < 38 || !path.is_char_boundary(38) || path.as_bytes()[37] != b'}' {
         return None;
     }

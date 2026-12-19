@@ -49,13 +49,13 @@ const LIFE_MS: u64 = 90_000; // lit for at most this long
 const POLL_MS: u64 = 250; // asking Settings takes a few ms: 4 times a second
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Found {
+pub(crate) enum Found {
     NotSettings,
     Missing,
     Visible,
 }
 
-trait SettingsUi {
+pub(crate) trait SettingsUi {
     fn window_alive(&self) -> bool;
     fn window_in_front(&self) -> bool;
     fn option_done(&self, spot: &Spot) -> bool;
@@ -75,7 +75,7 @@ enum Stage {
     Set { at: u64 },
 }
 
-struct CoachCore<U: SettingsUi> {
+pub(crate) struct CoachCore<U: SettingsUi> {
     spot: Spot,
     stage: Stage,
     started: u64,
@@ -86,12 +86,12 @@ struct CoachCore<U: SettingsUi> {
 }
 
 impl<U: SettingsUi> CoachCore<U> {
-    fn new(spot: Spot, s: f32, now: u64, ui: U) -> Self {
+    pub(crate) fn new(spot: Spot, s: f32, now: u64, ui: U) -> Self {
         CoachCore { spot, stage: Stage::Find { i: 0 }, started: now, asked: 0, row: None, s, ui }
     }
 
     /// Advances the guide one frame. Returns `false` once it's over (overlay closed).
-    fn tick(&mut self, now: u64) -> bool {
+    pub(crate) fn tick(&mut self, now: u64) -> bool {
         let age = now.saturating_sub(self.started);
         if age > LIFE_MS || !self.ui.window_alive() {
             return self.end();

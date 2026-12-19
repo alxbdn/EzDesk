@@ -74,3 +74,14 @@ jobs:
           Copy-Item dist\EzDesk.zip dist\DesktopSwitcher.zip
           gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\DesktopSwitcher.zip `
             --title "EzDesk $env:GITHUB_REF_NAME" --notes-file .github\release-notes.md
+
+  reports:
+    if: github.ref_type == 'tag'
+    needs: [build]
+    uses: ./.github/workflows/release-reports.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: write
+      security-events: read
+      actions: read
