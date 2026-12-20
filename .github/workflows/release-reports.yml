@@ -73,11 +73,12 @@ jobs:
         with:
           node-version: '22'
 
+      # Installed next to release-report.mjs: ES modules ignore NODE_PATH and only look in the
+      # node_modules folders above the script.
       - name: Install Playwright Chromium for PDF rendering
         run: |
-          mkdir -p /tmp/pw-tools
-          npm --prefix /tmp/pw-tools install --no-save playwright
-          /tmp/pw-tools/node_modules/.bin/playwright install --with-deps chromium
+          npm --prefix .report-tools install --no-save playwright
+          .report-tools/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Version and commit
         id: meta
@@ -126,8 +127,6 @@ jobs:
           cp *.cdx.json "ezdesk-${TAG#v}-sbom-cargo.cdx.json"
 
       - name: Render EzDesign Security and Stress PDF reports
-        env:
-          NODE_PATH: /tmp/pw-tools/node_modules
         run: |
           V="${{ steps.meta.outputs.version }}"
           cp ezdesk-stress-results.json "ezdesk-$V-stress-results.json"
