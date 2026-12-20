@@ -79,6 +79,7 @@ try {
     }
 
     # --- Files -----------------------------------------------------------------------------------
+    New-Item -ItemType Directory -Force $InstallDir | Out-Null
     Copy-Item $exe "$InstallDir\EzDesk.exe" -Force
     # Older layouts: the AutoHotkey version's script, modules and licence, and earlier leftovers
     Remove-Item "$InstallDir\EzDesk.ahk", "$InstallDir\lib", "$InstallDir\LICENSE-AutoHotkey.txt", "$InstallDir\AutoHotkey64.exe",

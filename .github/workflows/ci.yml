@@ -81,3 +81,41 @@ jobs:
         with:
           name: e2e-results
           path: dist/e2e-results
+
+  admin-mode:
+    name: Admin mode install, update, uninstall
+    runs-on: windows-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # The runner is an administrator, so the scripts run without a UAC prompt.
+      - name: Install on a clean machine, install again over it, then uninstall
+        shell: powershell
+        run: |
+          $dir = "$env:ProgramFiles\EzDesk"
+          if (Test-Path $dir) { throw "$dir already exists: the first install must start from nothing" }
+          foreach ($pass in 'fresh install', 'update over an existing install') {
+            powershell -NoProfile -ExecutionPolicy Bypass -File .\admin\install.ps1
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed on the $pass" }
+            foreach ($f in 'EzDesk.exe', 'VirtualDesktopAccessor.dll', 'VirtualDesktopAccessor-win10.dll') {
+              if (-not (Test-Path "$dir\$f")) { throw "$pass left no $f in $dir" }
+            }
+            if (Test-Path "$dir\icons") { throw "$pass left an icons folder" }
+            $task = Get-ScheduledTask -TaskName EzDesk -ErrorAction Stop
+            if ($task.Principal.RunLevel -ne 'Highest') { throw "the EzDesk task does not run with admin rights" }
+            Write-Host "$pass OK"
+          }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\admin\uninstall.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'uninstall.ps1 failed' }
+          if (Test-Path $dir) { throw "uninstall left $dir" }
+          if (Get-ScheduledTask -TaskName EzDesk -ErrorAction SilentlyContinue) { throw 'uninstall left the EzDesk task' }
+          Write-Host 'uninstall OK'
