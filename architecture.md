@@ -76,6 +76,7 @@ The modules:
 | Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`, `fuzz_stress`) | `#[cfg(test)]` modules next to the code | `cargo test` |
 | Real-render & resource tests | `badge`: at 16–32 px, the rendered number is centred, ≥ 50 % tall, and close to the bar. 100 desktop switches leak no GDI or USER objects. `hooks`: the wheel check stays under 1 ms at p99, so Windows keeps the low-level hook. `tray`: `brand/ezdesk.ico` has 16–256 px | `cargo test` |
 | Idle smoke | `.github/scripts/smoke.ps1`, CI job `smoke` | Runs `EzDesk.exe` 45 s untouched: < 1 % CPU, < 60 MB, no handle/GDI/USER growth. Refuses to run next to a running EzDesk |
+| Admin mode | CI job `admin-mode` | Runs `admin/install.ps1` on a clean runner, again over that install, then `admin/uninstall.ps1`. It checks the files, the `EzDesk` task with admin rights, and the cleanup |
 | End-to-end | `.github/e2e/scenario.ps1`: CI job `e2e` on the runner, or `start.ps1` in Windows Sandbox (no network) | Mouse only. Hold a window 2.6 s at the right edge: EzDesk makes exactly one new desktop. Turn the wheel on the taskbar: EzDesk goes back and forth. The public `IVirtualDesktopManager` API checks each step. It runs on every PR (CI job `e2e`) and locally in Sandbox |
 | App icon | `.github/scripts/make-app-icon.ps1` → `brand/ezdesk.ico` | Drawn from vectors at 16–256 px. Sizes 16–32 px align to the pixel grid |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
