@@ -48,12 +48,13 @@ pub struct EdgeState {
     open_at: u64,
     squash: [f64; 2],
     avail: [f64; 2],
+    new_spent: bool,
     work: RECT,
 }
 
 impl EdgeState {
     pub fn new(scale: f64) -> Self {
-        EdgeState { s: scale, shown: false, open_at: 0, squash: [0.0; 2], avail: [0.0, 1.0], work: RECT::default() }
+        EdgeState { s: scale, shown: false, open_at: 0, squash: [0.0; 2], avail: [0.0, 1.0], new_spent: false, work: RECT::default() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -68,12 +69,18 @@ impl EdgeState {
         self.work = work;
         self.squash = [0.0; 2];
         self.avail = [if first { 0.0 } else { 1.0 }, 1.0];
+        self.new_spent = false;
         self.open_at = now;
         self.shown = true;
     }
 
     pub fn hide(&mut self) {
         self.shown = false;
+    }
+
+    /// This hold already made a new desktop: on the last desktop, the right drop tucks away.
+    pub fn spend_new(&mut self) {
+        self.new_spent = true;
     }
 
     pub fn bounce(&mut self, side: i32) {
@@ -90,7 +97,7 @@ impl EdgeState {
         let mut contact = 0;
         for (i, slot) in draws.iter_mut().enumerate() {
             let side = if i == 0 { -1 } else { 1 };
-            let want = if side < 0 { (cur > 0) as i32 as f64 } else { 1.0 };
+            let want = if side < 0 { (cur > 0) as i32 as f64 } else { !(self.new_spent && cur + 1 >= count) as i32 as f64 };
             self.avail[i] += (want - self.avail[i]) * 0.12; // desktop 1: the left one tucks away
             let dist = if side < 0 { (x - wl) as f64 } else { (wr - 1 - x) as f64 };
             let near = (1.0 - dist / (REACH * self.s)).clamp(0.0, 1.0);
@@ -394,6 +401,31 @@ mod tests {
         assert_eq!(tile_in(0.4), 0.0);
         assert_eq!(tile_in(0.9), 1.0);
         assert!(tile_in(0.65) > 0.0 && tile_in(0.65) < 1.0);
+    }
+
+    #[test]
+    fn right_drop_tucks_away_on_the_last_desktop_once_this_hold_made_a_new_one() {
+        let work = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let mut e = EdgeState::new(1.0);
+        e.open(work, 0, false);
+        let settle = |e: &mut EdgeState, cur: i32, count: i32| {
+            let mut last = ([None, None], 0);
+            for t in (0..3000).step_by(15) {
+                last = e.step(1919, t, cur, count, |_| 0.0);
+            }
+            last
+        };
+        let (_, contact) = settle(&mut e, 2, 3);
+        assert_eq!(contact, 1, "last desktop: the right drop offers a new one");
+        e.spend_new();
+        let (draws, contact) = settle(&mut e, 2, 3);
+        assert_eq!(contact, 0, "no second new desktop in the same hold");
+        assert!(draws[1].is_none(), "the right drop is gone");
+        let (_, contact) = settle(&mut e, 1, 3);
+        assert_eq!(contact, 1, "an existing desktop to the right still counts");
+        e.open(work, 0, false);
+        let (_, contact) = settle(&mut e, 2, 3);
+        assert_eq!(contact, 1, "a new hold can make a new desktop again");
     }
 
     #[test]

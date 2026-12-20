@@ -1,10 +1,14 @@
-# Runs inside Windows Sandbox (see start.ps1). Drives EzDesk with the mouse only, like a user, and
-# checks each step with the public IVirtualDesktopManager API, independently of EzDesk's own code.
-#   1. Hold window B by its title bar at the right screen edge: EzDesk makes desktop 2 and carries B there.
+# Runs on a throwaway Windows only: Windows Sandbox (see start.ps1) or a GitHub Actions runner.
+# Drives EzDesk with the mouse only, like a user, and checks each step with the public
+# IVirtualDesktopManager API and Explorer's registry state, independently of EzDesk's own code.
+#   1. Hold window B 2.6 s at the right screen edge: EzDesk makes desktop 2, carries B there, and
+#      makes no more desktops however long B stays at the edge (one new desktop per hold).
 #   2. Wheel up on the taskbar: back to desktop 1, where window A stayed.
 #   3. Wheel down on the taskbar: desktop 2 again, with B.
 param([string]$App = 'C:\EzDesk', [string]$Results = 'C:\results', [switch]$KeepOpen)
 $ErrorActionPreference = 'Stop'
+$inSandbox = $env:USERNAME -eq 'WDAGUtilityAccount'
+if (-not $inSandbox -and $env:GITHUB_ACTIONS -ne 'true') { throw 'scenario.ps1 only runs on a throwaway Windows: use start.ps1 (Windows Sandbox) or CI' }
 New-Item -ItemType Directory -Force $Results | Out-Null
 $steps = [System.Collections.Generic.List[object]]::new()
 function Step($name, [scriptblock]$check) {
@@ -110,9 +114,8 @@ try {
     Copy-Item $App $local -Recurse -Force
     # The sandbox inherits Smart App Control, which blocks the unsigned EzDesk.exe. The sandbox is
     # thrown away at the end, so turn it off here only, never on a real machine.
-    if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'scenario.ps1 only runs inside Windows Sandbox: use start.ps1' }
     $ci = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
-    if ((Get-ItemProperty $ci -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState -ne 0) {
+    if ($inSandbox -and (Get-ItemProperty $ci -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState -ne 0) {
         Set-ItemProperty $ci VerifiedAndReputablePolicyState 0 -Type DWord
         & CiTool.exe --refresh --json | Out-Null
     }
@@ -133,10 +136,10 @@ try {
     [E2E]::Down(); Start-Sleep -Milliseconds 400
     Glide $grabX $grabY ($grabX + 40) ($grabY + 10) 10
     Glide ($grabX + 40) ($grabY + 10) ($sw - 2) ([int]($sh / 2)) 40
-    Start-Sleep -Milliseconds 1200   # one switch: EzDesk slides again every 0.75 s while held
+    Start-Sleep -Milliseconds 2600   # long enough for 3 switches: only the first may make a desktop
     [E2E]::Up(); Start-Sleep -Seconds 2
     Note "after the drop: $(Desk)"
-    $null = Step 'holding B 1.2 s at the right edge carries it to a new desktop 2' {
+    $null = Step 'holding B 2.6 s at the right edge makes exactly one new desktop and carries B there' {
         ((Desk) -eq 'desktop 2 of 2') -and ([E2E]::Desktop($b) -ne $deskA) -and [E2E]::OnCurrent($b) -and -not [E2E]::OnCurrent($a)
     }
 
@@ -160,5 +163,6 @@ try {
     $passed = -not ($steps | Where-Object { -not $_.pass })
     [ordered]@{ passed = $passed; windowsBuild = [Environment]::OSVersion.Version.Build; steps = $steps } |
         ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Results 'result.json') -Encoding UTF8
-    if (-not $KeepOpen) { Start-Sleep -Seconds 2; Stop-Computer -Force }
+    if ($inSandbox -and -not $KeepOpen) { Start-Sleep -Seconds 2; Stop-Computer -Force }
+    if (-not $passed) { exit 1 }
 }

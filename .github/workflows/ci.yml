@@ -53,3 +53,31 @@ jobs:
       - name: Run EzDesk idle for 45 s
         shell: powershell
         run: .\.github\scripts\smoke.ps1 -Seconds 45 -Out dist\smoke.json
+
+  e2e:
+    name: End-to-end (mouse only)
+    runs-on: windows-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Hold a window at the edge, then wheel on the taskbar
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force dist\e2e-app | Out-Null
+          Copy-Item target\release\EzDesk.exe dist\e2e-app\
+          .\.github\e2e\scenario.ps1 -App dist\e2e-app -Results dist\e2e-results -KeepOpen
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-results
+          path: dist/e2e-results
