@@ -412,6 +412,103 @@ mod tests {
         assert!((out[2] & 0xFF).abs_diff(0x20) <= 1);
     }
 
+    /// Ink weight (0..=1) of each pixel inside the tile, and the rows the red bar covers.
+    fn measure(b: &Badge) -> (Vec<f32>, Option<(usize, usize)>) {
+        let theme = Theme::for_light(system::light_system_theme());
+        let rgb = |c: u32| [((c >> 16) & 0xFF) as f32, ((c >> 8) & 0xFF) as f32, (c & 0xFF) as f32];
+        let (fg, bg) = (rgb(theme.fg), rgb(theme.popover));
+        let span: f32 = fg.iter().zip(bg).map(|(f, b)| (f - b).abs()).sum();
+        let n = b.size as usize;
+        let mut ink = vec![0.0; n * n];
+        let mut bar: Option<(usize, usize)> = None;
+        for (i, &px) in b.surface.pixels().iter().enumerate() {
+            let c = rgb(px);
+            if px >> 24 == 0xFF && c[0] > c[1] + 80.0 {
+                let row = i / n;
+                bar = Some(bar.map_or((row, row), |(a, z)| (a.min(row), z.max(row))));
+                continue;
+            }
+            let towards_fg: f32 = c.iter().zip(bg).map(|(c, b)| (c - b).abs()).sum::<f32>() / span;
+            ink[i] = towards_fg.clamp(0.0, 1.0);
+        }
+        (ink, bar)
+    }
+
+    /// The layout checks of `Layout`, on real renders: what the user sees in the tray.
+    #[test]
+    fn rendered_number_is_centred_big_and_close_to_the_bar() {
+        for size in [16u32, 20, 24, 32] {
+            let mut b = Badge::sized(size).expect("Direct2D and DirectWrite are available");
+            let n = size as usize;
+            let lay = Layout::new(size as f32);
+            let inner = (lay.pad + lay.border).ceil() as usize;
+            for num in [1, 2, 4, 7, 12] {
+                b.state = BadgeState::default();
+                b.set(num, 0);
+                let _ = b.step(0);
+                let (ink, bar) = measure(&b);
+                let (bar_top, _) = bar.unwrap_or_else(|| panic!("{size}px #{num}: no red bar"));
+                let (mut mass, mut sum_x) = (0.0f32, 0.0f32);
+                let (mut top, mut bottom) = (n, 0);
+                for y in inner..n - inner {
+                    for x in inner..n - inner {
+                        let w = ink[y * n + x];
+                        if w > 0.5 {
+                            top = top.min(y);
+                            bottom = bottom.max(y);
+                        }
+                        if w > 0.25 {
+                            mass += w;
+                            sum_x += w * (x as f32 + 0.5);
+                        }
+                    }
+                }
+                let cx = sum_x / mass;
+                assert!((cx - size as f32 / 2.0).abs() <= 0.75, "{size}px #{num}: ink centre x {cx:.2}, tile centre {}", size / 2);
+                let height = (bottom + 1 - top) as f32;
+                assert!(height >= size as f32 * 0.5, "{size}px #{num}: number only {height}px tall");
+                let gap = bar_top as i32 - bottom as i32 - 1;
+                assert!((0..=(size as i32 / 8).max(2)).contains(&gap), "{size}px #{num}: {gap}px between number and bar");
+            }
+        }
+    }
+
+    /// Every frame hands the tray a new HICON. One that is never destroyed is a GDI leak that
+    /// takes the tray down after days of desktop switching.
+    #[test]
+    fn a_hundred_desktop_switches_leak_no_gdi_or_user_objects() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Threading::{GetCurrentProcess, GetGuiResources, GR_GDIOBJECTS, GR_USEROBJECTS};
+        let mut b = Badge::sized(20).expect("Direct2D and DirectWrite are available");
+        let mut tray = crate::tray::Tray::new(HWND::default());
+        let switch = |b: &mut Badge, tray: &mut crate::tray::Tray, i: u64| {
+            let at = i * 1000;
+            b.set((i % 9) as i32 + 1, at);
+            let mut t = at;
+            loop {
+                let (icon, more) = b.step(t);
+                if let Some(icon) = icon {
+                    tray.set_drawn(icon);
+                }
+                if !more {
+                    break;
+                }
+                t += BUSY_MS as u64;
+            }
+        };
+        for i in 0..20 {
+            switch(&mut b, &mut tray, i);
+        }
+        let count = || unsafe { (GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS)) };
+        let (gdi, user) = count();
+        for i in 20..120 {
+            switch(&mut b, &mut tray, i);
+        }
+        let (gdi_after, user_after) = count();
+        assert!(gdi_after <= gdi + 4, "GDI objects {gdi} -> {gdi_after}");
+        assert!(user_after <= user + 4, "USER objects {user} -> {user_after}");
+    }
+
     /// Renders sample badges as BMPs under %TEMP%\ezdesk-badge for visual inspection.
     #[test]
     #[ignore]

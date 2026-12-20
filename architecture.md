@@ -35,6 +35,7 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 - `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`, following the Windows taskbar Light/Dark theme with an `#E53935` brand underline).
 - `hooks.rs`: dedicated `WH_MOUSE_LL` thread (taskbar wheel outside `TrayNotifyWnd` + non-blocking primary button press) plus `SetWinEventHook` for `EVENT_SYSTEM_MOVESIZESTART`/`END`. Never installs a keyboard hook.
 - `layered.rs`, `ui.rs`, `system.rs`, `win.rs`: offscreen Direct2D premultiplied `Surface` and encapsulated `Layered` window (`draw`, `resize`, `present`, `hide`, `Drop`), EzDesign Light/Dark `Theme` tokens + shared Direct2D helpers, INI settings, Windows theme queries, single-pass `tray_icon_status`, startup/MSIX/admin helpers, and Win32 utilities.
+- `.cargo/config.toml`: links the C runtime statically (`+crt-static`), so `EzDesk.exe` starts on a fresh Windows without `VCRUNTIME140.dll`; a compile-time assertion in `src/win.rs` refuses any build without it.
 - `.github/scripts/build.rs`: embeds `brand/ezdesk.ico` and version metadata into `EzDesk.exe` via `rc.exe` and `Cargo.toml`'s version.
 
 ## Data flow
@@ -57,6 +58,10 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 | Layer | Where | Run with |
 |-------|-------|----------|
 | Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`, `fuzz_stress`) | `#[cfg(test)]` modules next to the code | `cargo test` |
+| Real-render & resource tests | `badge` (rendered number centred, ≥ 50 % tall, close to the bar at 16–32 px; 100 desktop switches leak no GDI/USER objects), `hooks` (wheel check p99 < 1 ms, so Windows never drops the low-level hook), `tray` (`brand/ezdesk.ico` has 16–256 px) | `cargo test` |
+| Idle smoke | `.github/scripts/smoke.ps1`, CI job `smoke` | Runs `EzDesk.exe` 45 s untouched: < 1 % CPU, < 60 MB, no handle/GDI/USER growth. Refuses to run next to a running EzDesk |
+| End-to-end | `.github/e2e/start.ps1` + `scenario.ps1` in Windows Sandbox (no network) | Mouse-only: hold a window at the right edge → new desktop; wheel on the taskbar → back and forth. Checked with the public `IVirtualDesktopManager` API. Local only: CI runners have no real Explorer |
+| App icon | `.github/scripts/make-app-icon.ps1` → `brand/ezdesk.ico` | Vector-drawn 16–256 px; 16–32 px snapped to the pixel grid |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
 | Dynamic stress & fuzz | `src/fuzz_stress.rs` (state machines, UTF-8 parser, exhaustive `i16` wheel, pin-leak invariant, p95 tick latency) | `cargo test --release --locked -- --ignored stress_fuzz --nocapture` |
 | SCA, SAST & Dependabot | `.github/workflows/security.yml`, `.github/deny.toml`, `.github/dependabot.yml` | `cargo deny`, CodeQL (`rust`, `actions`), weekly Dependabot |
