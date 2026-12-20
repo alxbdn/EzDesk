@@ -1,7 +1,7 @@
 //! The tray number, drawn live in EzDesign style: a zinc tile matching the Windows taskbar theme
 //! (dark or light), crisp white/black tabular digit, and a subtle `#E53935` brand accent bar
-//! underneath. When the desktop changes the number rolls calmly (ease-out) and the brand bar
-//! briefly widens.
+//! underneath. When the desktop changes the number slides sideways like Windows' own desktop
+//! switch (in from the right when it grows) and the brand bar briefly widens.
 //!
 //! [`BadgeState`] and [`unpremultiply`] are pure in-process logic tested headlessly; [`Badge`]
 //! renders onto a shared [`layered::Surface`] and hands an `HICON` to the tray along with whether
@@ -26,8 +26,61 @@ const PULSE_MS: u64 = 320;
 /// Time between frames while the number rolls.
 pub const BUSY_MS: u32 = 30;
 
-const HEIGHT: f32 = 0.56; // of the tile, leaving crisp room above the bottom brand bar
-const WIDTH: f32 = 0.80; // at most (two digits)
+const HEIGHT: f32 = 0.60; // of the icon
+const WIDTH: f32 = 0.76; // at most (two digits), inside the tile's border
+const GAP: f32 = 0.06; // between the number and the brand bar
+
+/// Where the number and the brand bar sit on an `s`-pixel icon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Layout {
+    pub(crate) pad: f32,
+    pub(crate) border: f32,
+    pub(crate) num_bottom: f32,
+    pub(crate) bar_y: f32,
+    pub(crate) bar_h: f32,
+}
+
+impl Layout {
+    pub(crate) fn new(s: f32) -> Self {
+        let pad = (s * 0.04).max(0.5);
+        let border = (s / 24.0).max(1.0);
+        let bar_h = (s * 0.095).max(1.5);
+        let bar_y = s - pad - border - bar_h * 1.15;
+        // On a whole pixel, so the digits' flat bottoms stay crisp at 16 px.
+        let num_bottom = (bar_y - (s * GAP).max(1.0)).round();
+        Layout { pad, border, num_bottom, bar_y, bar_h }
+    }
+}
+
+type Shape = (ID2D1PathGeometry, D2D_RECT_F, f32);
+
+/// The x of the filled area's centre of mass. A "1" has a flag on the left: centring its ink box
+/// pushes the stem right of the tile's centre, centring its mass does not.
+fn ink_centre_x(path: &ID2D1PathGeometry, ink: &D2D_RECT_F) -> f32 {
+    const N: usize = 48;
+    let (w, h) = (ink.right - ink.left, ink.bottom - ink.top);
+    let (mut sum, mut count) = (0.0f32, 0usize);
+    for row in 0..N {
+        for col in 0..N {
+            let x = ink.left + w * (col as f32 + 0.5) / N as f32;
+            let y = ink.top + h * (row as f32 + 0.5) / N as f32;
+            let inside = unsafe { path.FillContainsPoint(D2D_POINT_2F { x, y }, None, 0.25) };
+            if inside.is_ok_and(|b| b.as_bool()) {
+                sum += x;
+                count += 1;
+            }
+        }
+    }
+    if count == 0 { (ink.left + ink.right) / 2.0 } else { sum / count as f32 }
+}
+
+/// Horizontal offsets of the old and new number `k` (eased 0..=1) into a change on an
+/// `s`-pixel icon. Like Windows' own desktop slide: going to a higher desktop (`dir` = 1), the
+/// new number comes in from the right and the old one leaves to the left.
+pub(crate) fn slide_offsets(dir: i32, k: f32, s: f32) -> (f32, f32) {
+    let travel = s * 0.85 * dir.signum() as f32;
+    (-travel * k, travel * (1.0 - k))
+}
 
 /// Calm cubic ease-out: 0 → 1 at `k` = elapsed / ROLL_MS.
 fn roll_ease(k: f64) -> f64 {
@@ -119,7 +172,7 @@ pub struct Badge {
     size: u32,
     surface: Surface,
     face: IDWriteFontFace,
-    shapes: HashMap<i32, (ID2D1PathGeometry, D2D_RECT_F)>,
+    shapes: HashMap<i32, Shape>,
     state: BadgeState,
 }
 
@@ -162,8 +215,8 @@ impl Badge {
         self.state.set(num, now);
     }
 
-    /// The number's outline, at 100 DIPs, and the box of its ink. Made once per number.
-    fn shape(face: &IDWriteFontFace, d2d: &ID2D1Factory, shapes: &mut HashMap<i32, (ID2D1PathGeometry, D2D_RECT_F)>, n: i32) -> Option<(ID2D1PathGeometry, D2D_RECT_F)> {
+    /// The number's outline at 100 DIPs, the box of its ink, and the x of its visual centre. Made once per number.
+    fn shape(face: &IDWriteFontFace, d2d: &ID2D1Factory, shapes: &mut HashMap<i32, Shape>, n: i32) -> Option<Shape> {
         if let Some(s) = shapes.get(&n) {
             return Some(s.clone());
         }
@@ -182,8 +235,9 @@ impl Badge {
             face.GetGlyphRunOutline(em, glyphs.as_ptr(), Some(advances.as_ptr()), None, glyphs.len() as u32, FALSE, FALSE, &sink).ok()?;
             sink.Close().ok()?;
             let ink = path.GetBounds(None).ok()?;
-            shapes.insert(n, (path.clone(), ink));
-            Some((path, ink))
+            let centre = ink_centre_x(&path, &ink);
+            shapes.insert(n, (path.clone(), ink, centre));
+            Some((path, ink, centre))
         }
     }
 
@@ -193,19 +247,18 @@ impl Badge {
         let Some(frame) = self.state.step(now) else { return (None, false) };
         let theme = Theme::for_light(system::light_system_theme());
         let (size, s) = (self.size, self.size as f32);
-        let pad = (s * 0.04).max(0.5);
+        let lay = Layout::new(s);
+        let pad = lay.pad;
         let tile = ui::R { x: pad, y: pad, w: s - 2.0 * pad, h: s - 2.0 * pad };
         let rad = (s * 0.22).max(2.0);
-        let cy_num = s * 0.43; // slightly above centre to leave clean breathing room for the brand underline
         let face = &self.face;
         let shapes = &mut self.shapes;
         let ok = self.surface.draw(|g: &DrawCtx<'_>| unsafe {
-            let draw_num = |n: i32, dy: f32, brush: &ID2D1Brush, shapes: &mut HashMap<i32, (ID2D1PathGeometry, D2D_RECT_F)>| {
-                let Some((path, ink)) = Self::shape(face, g.d2d, shapes, n) else { return };
+            let draw_num = |n: i32, dx: f32, brush: &ID2D1Brush, shapes: &mut HashMap<i32, Shape>| {
+                let Some((path, ink, centre)) = Self::shape(face, g.d2d, shapes, n) else { return };
                 let (iw, ih) = ((ink.right - ink.left).max(0.1), (ink.bottom - ink.top).max(0.1));
                 let k = (HEIGHT * s / ih).min(WIDTH * s / iw);
-                let (cx, cy) = ((ink.left + ink.right) / 2.0, (ink.top + ink.bottom) / 2.0);
-                let m = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: s / 2.0 - k * cx, M32: cy_num + dy - k * cy };
+                let m = Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: s / 2.0 + dx - k * centre, M32: lay.num_bottom - k * ink.bottom };
                 if let Ok(geo) = g.d2d.CreateTransformedGeometry(&path, &m) {
                     g.rt.FillGeometry(&geo, brush, None);
                 }
@@ -213,7 +266,7 @@ impl Badge {
             if let Ok(bg) = g.rt.CreateSolidColorBrush(&ui::color(theme.popover), None) {
                 g.rt.FillRoundedRectangle(&ui::rounded(&tile, rad), &bg);
             }
-            let bw = (s / 24.0).max(1.0);
+            let bw = lay.border;
             if let Ok(bd) = g.rt.CreateSolidColorBrush(&ui::color(theme.input), None) {
                 let br = ui::R { x: tile.x + bw / 2.0, y: tile.y + bw / 2.0, w: tile.w - bw, h: tile.h - bw };
                 g.rt.DrawRoundedRectangle(&ui::rounded(&br, (rad - bw / 2.0).max(1.0)), &bd, bw, None);
@@ -221,11 +274,11 @@ impl Badge {
             if let Some(ink) = g.rt.CreateSolidColorBrush(&ui::color(theme.fg), None).ok().and_then(|b| b.cast::<ID2D1Brush>().ok()) {
                 match frame.roll {
                     Some((from, dir, k)) => {
-                        let d = dir as f32;
-                        let clip = ui::R { x: tile.x, y: tile.y, w: tile.w, h: s * 0.78 - tile.y };
+                        let (old_dx, new_dx) = slide_offsets(dir, k, s);
+                        let clip = ui::R { x: tile.x + bw, y: tile.y + bw, w: tile.w - 2.0 * bw, h: lay.bar_y - tile.y - bw };
                         g.rt.PushAxisAlignedClip(&clip.d2d(), D2D1_ANTIALIAS_MODE_ALIASED);
-                        draw_num(from, -d * s * 0.75 * k, &ink, shapes);
-                        draw_num(frame.num, d * s * 0.75 * (1.0 - k), &ink, shapes);
+                        draw_num(from, old_dx, &ink, shapes);
+                        draw_num(frame.num, new_dx, &ink, shapes);
                         g.rt.PopAxisAlignedClip();
                     }
                     None => draw_num(frame.num, 0.0, &ink, shapes),
@@ -234,9 +287,8 @@ impl Badge {
             // EzDesign brand accent bar at the bottom of the tile
             if let Ok(brand) = g.rt.CreateSolidColorBrush(&ui::color(ui::BRAND), None) {
                 let bar_w = s * (0.42 + 0.24 * frame.bar_pulse);
-                let bar_h = (s * 0.095).max(1.5);
-                let bar_y = s - pad - bw - bar_h * 1.15;
-                let bar = ui::R { x: (s - bar_w) / 2.0, y: bar_y, w: bar_w, h: bar_h };
+                let bar_h = lay.bar_h;
+                let bar = ui::R { x: (s - bar_w) / 2.0, y: lay.bar_y, w: bar_w, h: bar_h };
                 g.rt.FillRoundedRectangle(&ui::rounded(&bar, bar_h / 2.0), &brand);
             }
         });
@@ -267,6 +319,34 @@ mod tests {
         assert_eq!(label(12), "12");
         assert_eq!(label(0), "+");
         assert_eq!(label(100), "+");
+    }
+
+    #[test]
+    fn number_is_big_sits_close_to_the_bar_and_stays_inside_the_tile() {
+        for size in [16.0f32, 20.0, 24.0, 32.0, 48.0] {
+            let l = Layout::new(size);
+            let gap = l.bar_y - l.num_bottom;
+            assert!(gap > 0.0 && gap <= (size * 0.08).max(1.5), "{size}px: gap {gap} to the brand bar");
+            assert_eq!(l.num_bottom, l.num_bottom.round(), "{size}px: digits' bottom on a whole pixel");
+            let top = l.num_bottom - HEIGHT * size;
+            assert!(top >= l.pad + l.border, "{size}px: number top {top} under the tile border");
+            assert!(l.bar_y + l.bar_h <= size - l.pad - l.border, "{size}px: bar inside the tile");
+            let centre = (top + l.num_bottom) / 2.0;
+            assert!((centre - size / 2.0).abs() <= size * 0.08, "{size}px: number centred, {centre} vs {}", size / 2.0);
+        }
+    }
+
+    #[test]
+    fn numbers_slide_sideways_like_windows_desktops() {
+        let s = 20.0;
+        let (old, new) = slide_offsets(1, 0.0, s);
+        assert_eq!(old, 0.0);
+        assert!(new > s * 0.8, "next desktop: new number starts off the right edge");
+        let (old, new) = slide_offsets(1, 1.0, s);
+        assert!(old < -s * 0.8, "next desktop: old number leaves to the left");
+        assert_eq!(new, 0.0);
+        let (old, new) = slide_offsets(-1, 0.5, s);
+        assert!(old > 0.0 && new < 0.0, "previous desktop: the slide goes the other way");
     }
 
     #[test]
@@ -336,14 +416,17 @@ mod tests {
     #[test]
     #[ignore]
     fn render_samples() {
-        let Some(mut b) = Badge::sized(32) else { return };
         let dir = std::env::temp_dir().join("ezdesk-badge");
         let _ = std::fs::create_dir_all(&dir);
-        for (name, from, to, at) in [("still-1", 1, 1, 0), ("still-12", 12, 12, 0), ("roll-mid", 1, 2, ROLL_MS / 2)] {
-            b.set(from, 0);
-            b.set(to, 0);
-            let _ = b.step(at);
-            write_bmp(&dir.join(format!("{name}.bmp")), b.size as usize, b.size as usize, b.surface.pixels());
+        for size in [16, 20, 24, 32] {
+            let Some(mut b) = Badge::sized(size) else { return };
+            for (name, from, to, at) in [("1", 1, 1, 0), ("4", 4, 4, 0), ("12", 12, 12, 0), ("roll", 1, 2, ROLL_MS / 2)] {
+                b.state = BadgeState::default();
+                b.set(from, 0);
+                b.set(to, 0);
+                let _ = b.step(at);
+                write_bmp(&dir.join(format!("{size}-{name}.bmp")), b.size as usize, b.size as usize, b.surface.pixels());
+            }
         }
     }
 

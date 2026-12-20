@@ -35,7 +35,6 @@ use controller::{AppController, Env, Host, Timer};
 use desktops::{Adapter, BootResult};
 use hold::{HoldSession, Win32Ops};
 use std::cell::RefCell;
-use std::path::PathBuf;
 use system::Settings;
 use tray::Tray;
 use win::{pcw, wide};
@@ -77,10 +76,6 @@ impl WinHost {
         unsafe {
             let _ = KillTimer(self.hwnd, id);
         }
-    }
-
-    fn icon_path(n: i32) -> PathBuf {
-        win::exe_dir().join("icons").join(if (1..=9).contains(&n) { format!("{n}.ico") } else { "more.ico".into() })
     }
 
     fn badge_tick(&mut self) {
@@ -138,12 +133,9 @@ impl Host for WinHost {
         self.tray.set_tip(tip);
     }
     fn set_tray_number(&mut self, number: i32) {
-        match self.badge.as_mut() {
-            Some(b) => {
-                b.set(number, win::now());
-                self.badge_tick();
-            }
-            None => self.tray.set_icon(&Self::icon_path(number)),
+        if let Some(b) = self.badge.as_mut() {
+            b.set(number, win::now());
+            self.badge_tick();
         }
     }
     fn tray_notify(&mut self, title: &str, text: &str) {
@@ -410,7 +402,6 @@ fn main() {
     // Our icon right away, before probing virtual-desktop adapters or installing hooks.
     let mut tray = Tray::new(hwnd);
     tray.set_tip("EzDesk (starting…)");
-    tray.set_icon(&WinHost::icon_path(1));
     tray.add();
     win::log("tray icon added");
 

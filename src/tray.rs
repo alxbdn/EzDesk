@@ -1,17 +1,20 @@
-//! The tray icon: the current desktop's number (drawn live by `badge`, from an .ico until then),
-//! its tooltip, and notifications that do something when clicked.
+//! The tray icon: the current desktop's number (drawn live by `badge`, the exe's own logo until
+//! then), its tooltip, and notifications that do something when clicked.
 
-use crate::win::{pcw, wide};
-use std::path::Path;
-use windows::Win32::Foundation::HWND;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{HINSTANCE, HWND};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NOSOUND, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4, NOTIFY_ICON_DATA_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetSystemMetrics, LoadIconW, LoadImageW, HICON, IDI_APPLICATION,
-    IMAGE_ICON, LR_LOADFROMFILE, SM_CXSMICON, WM_APP,
+    DestroyIcon, GetSystemMetrics, LoadIconW, LoadImageW, HICON, IDI_APPLICATION, IMAGE_ICON,
+    LR_DEFAULTCOLOR, SM_CXSMICON, WM_APP,
 };
+
+/// Resource id of the app icon that `.github/scripts/build.rs` embeds in EzDesk.exe.
+const APP_ICON_ID: usize = 1;
 
 /// Windows tells the main window about clicks on the icon with this message.
 pub const WM_TRAY: u32 = WM_APP + 1;
@@ -38,21 +41,22 @@ fn copy(dst: &mut [u16], s: &str) {
     }
 }
 
-/// An .ico file at the tray's icon size, or None.
-fn load(path: &Path) -> Option<HICON> {
+/// The exe's embedded logo at the tray's icon size, or None in a build without resources.
+fn app_icon() -> Option<HICON> {
     let sz = unsafe { GetSystemMetrics(SM_CXSMICON) };
-    let w = wide(&path.to_string_lossy());
-    unsafe { LoadImageW(None, pcw(&w), IMAGE_ICON, sz, sz, LR_LOADFROMFILE) }.ok().map(|h| HICON(h.0))
+    let module = unsafe { GetModuleHandleW(None) }.ok()?;
+    let id = PCWSTR(APP_ICON_ID as *const u16);
+    unsafe { LoadImageW(HINSTANCE(module.0), id, IMAGE_ICON, sz, sz, LR_DEFAULTCOLOR) }.ok().map(|h| HICON(h.0))
 }
 
 impl Tray {
+    /// Starts with the exe's logo; `badge` replaces it with the desktop number.
     pub fn new(hwnd: HWND) -> Self {
-        Tray {
-            hwnd,
-            icon: unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default(),
-            own_icon: false,
-            tip: String::new(),
-        }
+        let (icon, own_icon) = match app_icon() {
+            Some(h) => (h, true),
+            None => (unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default(), false),
+        };
+        Tray { hwnd, icon, own_icon, tip: String::new() }
     }
 
     fn data(&self, flags: NOTIFY_ICON_DATA_FLAGS) -> NOTIFYICONDATAW {
@@ -104,13 +108,6 @@ impl Tray {
         }
     }
 
-    /// The icon from an .ico file (kept as it is when the file can't be read).
-    pub fn set_icon(&mut self, path: &Path) {
-        if let Some(h) = load(path) {
-            self.show(h, true);
-        }
-    }
-
     /// A drawn icon: the tray owns it, and destroys it when the next one comes.
     pub fn set_drawn(&mut self, h: HICON) {
         self.show(h, true);
@@ -148,5 +145,11 @@ mod tests {
         assert_eq!(tip_flags(NIF_TIP), NIF_TIP | NIF_SHOWTIP);
         assert_eq!(tip_flags(NIF_MESSAGE | NIF_ICON | NIF_TIP), NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
         assert_eq!(tip_flags(NIF_ICON), NIF_ICON);
+    }
+
+    #[test]
+    fn startup_icon_is_the_icon_build_rs_embeds() {
+        let build_rs = include_str!("../.github/scripts/build.rs");
+        assert!(build_rs.contains(&format!("{APP_ICON_ID} ICON \"{{icon}}\"")), "build.rs must embed the app icon as resource {APP_ICON_ID}");
     }
 }
