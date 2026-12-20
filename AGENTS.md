@@ -37,9 +37,16 @@
 ## Releases
 
 - Never start a release (tag push or release workflow) without Alex's go-ahead.
-- Add `docs/release-notes/vX.Y.Z.md` on `main` before releasing.
-- Write user-facing English notes from PRs merged since the last tag in STE style (`ste-writing-style` skill: <=25-word active-voice sentences in simple tenses, lists for 3+ items).
+- Add `docs/release-notes/vX.Y.Z.md` on `main` before releasing. The release workflow refuses a tag without it, and adds the install text from `.github/release-notes.md` under it.
+- Write user-facing English notes from the PRs merged since the last tag. Describe only what changed for the user, and check each fact against the PRs.
 - Layout: `## What's new in X.Y.Z`, then `### New`, `### Improvements`, `### Fixes`, `### Under the hood` as needed.
+- GitHub releases are immutable after publication: get the notes right before you push the tag.
+
+## Docs
+
+- Write every doc and release note with the `asd-ste100` skill: `README.md`, `architecture.md`, `GLOSSARY.md`, `.github/*.md`, `store/LISTING.md`, and `docs/release-notes/`.
+- Use its STE-flavored mode for docs and release notes: active voice, simple tenses, no semicolons, no phrasal verbs, 25 words at most per sentence, and lists for 3 or more items.
+- Run the skill's `ste-lint.py` on each doc you change, and fix every violation before you commit.
 
 ## References
 
