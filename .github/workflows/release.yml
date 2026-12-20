@@ -1,9 +1,8 @@
-name: Build release zip
+name: Release
 
-# Pull requests: build and check the zip (downloadable as an artifact).
-# Tags v*: same, then publish it as a GitHub Release.
+# Tags v*: build the zip and the Store MSIX, then publish them as a GitHub Release.
+# Run workflow (manual): the same build as a dry run, with nothing published.
 on:
-  pull_request:
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -38,20 +37,15 @@ jobs:
         run: |
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::OpenRead("dist\EzDesk.zip"); $names = $z.Entries.FullName; $z.Dispose()
-          $required = 'EzDesk.exe', 'VirtualDesktopAccessor.dll', 'VirtualDesktopAccessor-win10.dll', 'icons/1.ico', 'icons/more.ico',
+          $required = 'EzDesk.exe', 'VirtualDesktopAccessor.dll', 'VirtualDesktopAccessor-win10.dll',
                       'README.txt', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'admin/install.ps1', 'admin/Install admin mode.cmd'
           foreach ($n in $required) { if ($names -notcontains "EzDesk/$n") { throw "zip is missing $n" } }
+          if ($names -like '*.ico') { throw 'zip must not ship .ico files: the tray number is drawn at runtime' }
           if ($names -like '*\*') { throw 'zip entries must use / separators' }
           $vi = (Get-Item dist\EzDesk\EzDesk.exe).VersionInfo
           if ($vi.FileDescription -ne 'EzDesk' -or $vi.ProductName -ne 'EzDesk') { throw "exe has no version info: '$($vi.FileDescription)' / '$($vi.ProductName)'" }
           Get-Content dist\EzDesk.zip.sha256
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: EzDesk
-          path: dist/EzDesk.zip
-
-      # Pull requests only check the Store layout and manifest; the MSIX itself is built on release tags.
       - name: Check Store layout (MSIX)
         if: github.ref_type != 'tag'
         shell: powershell
@@ -69,9 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Same zip under the old name, so links to .../releases/latest/download/DesktopSwitcher.zip keep working
-          Copy-Item dist\EzDesk.zip dist\DesktopSwitcher.zip
-          gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\DesktopSwitcher.zip dist\EzDesk.msix `
+          gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\EzDesk.msix `
             --title "EzDesk $env:GITHUB_REF_NAME" --notes-file .github\release-notes.md
 
   reports:

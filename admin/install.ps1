@@ -8,7 +8,6 @@
 param(
     [string]$InstallDir = "$env:ProgramFiles\EzDesk",
     [string]$User       = "$env:USERDOMAIN\$env:USERNAME",   # captured before elevation, so the task is yours
-    [double]$Outline    = 0,
     [string]$Log        = ""
 )
 $ErrorActionPreference = 'Stop'
@@ -32,7 +31,7 @@ $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIden
 if (-not $isAdmin) {
     $Log = Join-Path $env:TEMP 'ezdesk-install.log'
     Remove-Item $Log -ErrorAction SilentlyContinue
-    $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallDir `"$InstallDir`" -User `"$User`" -Outline $Outline -Log `"$Log`""
+    $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallDir `"$InstallDir`" -User `"$User`" -Log `"$Log`""
     Write-Host 'Asking for admin rights (UAC prompt)...'
     $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait -PassThru
     if (Test-Path $Log) { Get-Content $Log }
@@ -80,11 +79,10 @@ try {
     }
 
     # --- Files -----------------------------------------------------------------------------------
-    New-Item -ItemType Directory -Force "$InstallDir\icons" | Out-Null
     Copy-Item $exe "$InstallDir\EzDesk.exe" -Force
     # Older layouts: the AutoHotkey version's script, modules and licence, and earlier leftovers
     Remove-Item "$InstallDir\EzDesk.ahk", "$InstallDir\lib", "$InstallDir\LICENSE-AutoHotkey.txt", "$InstallDir\AutoHotkey64.exe",
-        "$InstallDir\install-startup.ps1" -Recurse -Force -ErrorAction SilentlyContinue
+        "$InstallDir\install-startup.ps1", "$InstallDir\icons" -Recurse -Force -ErrorAction SilentlyContinue
 
     foreach ($d in $Dlls) {
         $dll = Join-Path $InstallDir $d.Name; $bundled = Join-Path $src $d.Name
@@ -101,10 +99,6 @@ try {
     }
     Remove-Item "$InstallDir\make-icons.ps1", "$InstallDir\README.md" -ErrorAction SilentlyContinue   # leftovers of the first, manual install
     Say 'DLLs: verified (Windows 11 + Windows 10)'
-
-    if (Test-Path "$src\icons\1.ico") { Copy-Item "$src\icons\*.ico" "$InstallDir\icons" -Force }
-    else { & "$src\.github\scripts\make-icons.ps1" -OutDir "$InstallDir\icons" -Outline $Outline | Out-Null }
-    Say 'Icons: ready'
 
     # --- Lock the folder: Administrators own it, everyone else read/execute ----------------------
     icacls "$InstallDir" /setowner '*S-1-5-32-544' /T /C /Q | Out-Null

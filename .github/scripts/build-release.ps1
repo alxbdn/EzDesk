@@ -25,7 +25,7 @@ function Get-Verified($url, $sha, $dest) {
 
 $stage = Join-Path $OutDir 'EzDesk'
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
-New-Item -ItemType Directory -Force "$stage\icons", "$stage\admin" | Out-Null
+New-Item -ItemType Directory -Force "$stage\admin" | Out-Null
 
 # --- EzDesk.exe ----------------------------------------------------------------------------------
 if (-not $Exe) {
@@ -50,7 +50,6 @@ if ($Dll10) {
 Copy-Item "$root\admin\*" "$stage\admin"
 Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
 Copy-Item "$root\THIRD-PARTY-NOTICES.md" "$stage\THIRD-PARTY-NOTICES.txt"
-& (Join-Path $PSScriptRoot 'make-icons.ps1') -OutDir "$stage\icons" -Outline 0 | Out-Null
 
 @"
 EzDesk $Version  (formerly Desktop Switcher)
