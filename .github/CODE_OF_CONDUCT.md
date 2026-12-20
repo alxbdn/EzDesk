@@ -1,10 +1,18 @@
 # Code of conduct
 
-EzDesk follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). This page sums it up; the full text is the reference.
+EzDesk follows the [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). This page is a summary. The full text is the reference.
 
 ## Our pledge
 
-We want taking part in EzDesk to be a harassment-free experience for everyone, whatever their age, body size, visible or invisible disability, ethnicity, sex characteristics, gender identity and expression, level of experience, education, socio-economic status, nationality, personal appearance, race, caste, color, religion, or sexual identity and orientation.
+We want EzDesk to be free of harassment for everyone who takes part. This applies to all people, whatever their:
+
+- age, body size, or personal appearance
+- visible or invisible disability
+- ethnicity, race, caste, color, or nationality
+- sex characteristics, gender identity, or gender expression
+- sexual identity or sexual orientation
+- level of experience, education, or socio-economic status
+- religion
 
 ## Expected behavior
 
@@ -27,8 +35,18 @@ This code applies in every project space (issues, pull requests, discussions, re
 
 ## Reporting
 
-Report a problem privately to the maintainer listed in [GOVERNANCE.md](GOVERNANCE.md), through a [private report on GitHub](https://github.com/alxbdn/ezdesk/security/advisories/new) (mark it as a conduct issue) or via the contact details on their GitHub profile. Every report is reviewed promptly and kept confidential.
+Report a problem privately to the maintainer that [GOVERNANCE.md](GOVERNANCE.md) names. Use one of these ways:
+
+- a [private report on GitHub](https://github.com/alxbdn/ezdesk/security/advisories/new), marked as a conduct issue
+- the contact details on the maintainer's GitHub profile
+
+The maintainer reviews every report quickly and keeps it confidential.
 
 ## Enforcement
 
-The maintainer decides on the response, following the Contributor Covenant's enforcement guidelines: a private warning, a public warning, a temporary ban, or a permanent ban, depending on how serious and how repeated the behavior is.
+The maintainer decides the response with the Contributor Covenant's enforcement guidelines. The response depends on how serious the behavior is, and how often it occurs. It can be:
+
+- a private warning
+- a public warning
+- a temporary ban
+- a permanent ban

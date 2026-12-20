@@ -35,11 +35,19 @@ Upload `EzDesk.msix` from the GitHub Release of that version. The release workfl
 
 Partner Center asks you to justify it. Paste:
 
-> EzDesk is a classic Win32 desktop app, written in Rust and open source. Full trust is required to watch window drags and mouse presses system-wide (holding a window brings up drops of light on the screen's edges, to slide it to another desktop), to show those drops over other windows, to react to the mouse wheel over the taskbar, to show its notification-area icon with the current desktop number, and to call the Windows virtual desktop APIs through the open-source VirtualDesktopAccessor library. It does not access the network, user files or personal data. Source: https://github.com/alxbdn/ezdesk
+> EzDesk is a classic Win32 desktop app, written in Rust and open source. It needs full trust for these tasks:
+>
+> • Watch window drags and mouse presses in all apps. When you hold a window, EzDesk shows drops on the screen edges to move the window to another desktop.
+> • Show those drops above other windows.
+> • React to the mouse wheel on the taskbar.
+> • Show its notification-area icon with the current desktop number.
+> • Call the Windows virtual desktop APIs through the open-source VirtualDesktopAccessor library.
+>
+> EzDesk does not access the network, user files, or personal data. Source: https://github.com/alxbdn/ezdesk
 
 ## Store listing (English)
 
-**Product name:** EzDesk (reserved; Store ID `9MV9P36W441C`). It must match `DisplayName` in `store/identity.json`. Earlier name: Desktop Switcher - Virtual Desktop Shortcuts.
+**Product name:** EzDesk (reserved, Store ID `9MV9P36W441C`). It must match `DisplayName` in `store/identity.json`. Earlier name: Desktop Switcher - Virtual Desktop Shortcuts.
 
 **Short description**
 
@@ -47,26 +55,26 @@ Partner Center asks you to justify it. Paste:
 
 **Description**
 
-> Windows has virtual desktops, but moving a window to another one takes a trip through Task View, and nothing tells you which desktop you're on. EzDesk makes it a mouse gesture.
+> Windows has virtual desktops. But to move a window to another desktop, you must go through Task View, and nothing shows the current desktop. EzDesk makes it a mouse gesture.
 >
-> • Hold a window by its title bar for a moment: a drop of light clings to each edge of the screen. Bring the window to an edge and the drop grows, with the number of the desktop you'd land on next to it. Hold it there: the drop fills with white and you slide to that desktop with the window in hand. Past the last desktop, it makes a new one.
-> • Scroll on the taskbar: previous / next desktop. Scrolling over the volume icon still changes the volume.
-> • The tray icon shows the current desktop's number in large white digits, rolling up or down when you change desktop. Click it for Task View.
+> • Hold a window by its title bar for a moment. A red drop shows on each edge of the screen. Move the window to an edge, and the drop grows and shows the number of that desktop. Hold the window there. The drop fills with white, and you go to that desktop with the window. After the last desktop, EzDesk makes one new desktop.
+> • Scroll on the taskbar to go to the previous or next desktop. On the volume icon, the mouse wheel still changes the volume.
+> • The tray icon shows the number of the current desktop. The number slides left or right when you change desktops. Click it to open Task View.
 >
-> Organize your work the way you think: one desktop for meetings, one for email and the web, one for code. No shortcuts to learn.
+> Organize your work the way you think: one desktop for meetings, one for email and the web, and one for code. There are no shortcuts to learn.
 >
 > Works on Windows 11 and Windows 10. Free and open source (MIT). No account, no tracking, no internet connection.
 >
-> Tip: if you don't see the numbered icon, click the ^ arrow next to the clock and drag the icon onto the taskbar.
+> Tip: if the numbered icon is not near the clock, click the ^ arrow next to the clock. Drag the icon to the taskbar.
 
 **Features** (one per line in Partner Center)
 
-> Hold a window and bring it to a side of the screen to take it to the next or previous desktop
-> Drops of light on the screen edges that grow as the window comes close
-> Scroll on the taskbar to step through desktops
-> Tray icon with the current desktop number, large and easy to read
-> Starts with Windows (can be turned off in Settings › Apps › Startup)
-> Free, open source, no tracking
+> Hold a window at a side of the screen to move it to the next or previous desktop.
+> Red drops on the screen edges that grow when the window comes near.
+> Scroll on the taskbar to go through your desktops.
+> Tray icon with the current desktop number, large and easy to read.
+> Starts with Windows (you can change this in Settings › Apps › Startup).
+> Free, open source, and no tracking.
 
 **Keywords** (up to 7): virtual desktop, desktop switcher, workspaces, productivity, drag and drop, multitasking, window manager
 
@@ -74,9 +82,10 @@ Partner Center asks you to justify it. Paste:
 
 **What's new in this version**
 
-> • Drops of light on the screen edges replace the bumps: they grow as you bring a window close, show the desktop you'd land on, and fill with white before you slide there.
-> • A bigger desktop number in the tray, in white, rolling up or down when you change desktop.
-> • The menu options for the taskbar icon and for showing apps from all desktops open the right Windows Settings page.
-> • Native on Windows 11 24H2 and later. Older Windows keeps working as before.
+> • A new look with the EzDesign colors and a new logo. EzDesk follows the Windows light or dark theme.
+> • Red drops on the screen edges. They fill with white before you go to the next desktop.
+> • The tray number is larger and centered. It slides left or right when you change desktops.
+> • One hold at the screen edge makes one new desktop at most.
+> • EzDesk no longer shows desktop previews on the tray number. Click the number to open Task View.
 
 **Logo for the listing:** `brand/ezdesk-1080.png` (1:1 box art). Larger sizes come from `brand/ezdesk.svg`.
