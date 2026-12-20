@@ -83,6 +83,8 @@ pub struct HoldSession<O: WinOps, B: BumpSurface> {
     carried: bool,
     edge_side: i32,
     edge_since: u64,
+    /// A new desktop was already made during this hold: one per gesture, however long it lasts.
+    made_new: bool,
     ops: O,
     edge: EdgeState,
     surface: B,
@@ -100,6 +102,7 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
             carried: false,
             edge_side: 0,
             edge_since: 0,
+            made_new: false,
             ops,
             edge: EdgeState::new(scale),
             surface,
@@ -124,6 +127,7 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
         self.carried = false;
         self.edge_side = 0;
         self.edge_since = 0;
+        self.made_new = false;
     }
 
     fn edge_fill(&self, side: i32, now: u64) -> f64 {
@@ -237,8 +241,13 @@ impl<O: WinOps, B: BumpSurface> HoldSession<O, B> {
                 self.edge_since = now;
             }
             if edge_contact != 0 && now.saturating_sub(self.edge_since) >= EDGE_MS {
-                if desk.slide(edge_contact, true) {
+                let past_last = edge_contact > 0 && desk.current() + 1 >= desk.count();
+                if desk.slide(edge_contact, !self.made_new) {
                     self.edge.bounce(edge_contact);
+                    if past_last {
+                        self.made_new = true;
+                        self.edge.spend_new();
+                    }
                 }
                 self.edge_since = now; // still held there: next switch 0.75 s later
             }
@@ -393,6 +402,12 @@ mod tests {
         assert_eq!(desk.current(), 2);
         s.tick(1915, 2700, true, &desk);
         assert_eq!((desk.count(), desk.current()), (4, 3));
+
+        // Still held at the edge of the new last desktop: no second new desktop
+        for t in [3450, 4200, 4950] {
+            s.tick(1915, t, true, &desk);
+        }
+        assert_eq!((desk.count(), desk.current()), (4, 3), "one new desktop per hold");
 
         // End drag & finish_drop -> bumps hidden, window moved+unpinned+focused
         let (hwnd, carried) = s.drag_end(7).expect("dropped");
