@@ -44,7 +44,7 @@
 
 ## Docs
 
-- Write every doc and release note with the `asd-ste100` skill: `README.md`, `architecture.md`, `GLOSSARY.md`, `.github/*.md`, `store/LISTING.md`, and `docs/release-notes/`.
+- Write every doc and release note with the `asd-ste100` skill: `README.md`, `architecture.md`, `GLOSSARY.md`, `.github/*.md`, `store/LISTING.md`, and everything in `docs/` (user guides and release notes).
 - Use its STE-flavored mode for docs and release notes: active voice, simple tenses, no semicolons, no phrasal verbs, 25 words at most per sentence, and lists for 3 or more items.
 - Run the skill's `ste-lint.py` on each doc you change, and fix every violation before you commit.
 
