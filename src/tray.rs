@@ -147,6 +147,18 @@ mod tests {
         assert_eq!(tip_flags(NIF_ICON), NIF_ICON);
     }
 
+    /// The exe's icon also shows in Explorer, Start and on desktop shortcuts, up to 256 px.
+    #[test]
+    fn app_icon_has_every_size_windows_asks_for() {
+        let ico = include_bytes!("../brand/ezdesk.ico");
+        assert_eq!(&ico[..4], &[0, 0, 1, 0], "ICO header");
+        let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+        let sizes: Vec<u32> = (0..count).map(|i| match ico[6 + 16 * i] { 0 => 256, w => w as u32 }).collect();
+        for want in [16, 20, 24, 32, 48, 256] {
+            assert!(sizes.contains(&want), "brand/ezdesk.ico has {sizes:?}, missing {want} px");
+        }
+    }
+
     #[test]
     fn startup_icon_is_the_icon_build_rs_embeds() {
         let build_rs = include_str!("../.github/scripts/build.rs");

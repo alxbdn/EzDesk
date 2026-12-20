@@ -9,7 +9,7 @@
 use crate::system::over_tray_area;
 use crate::win;
 use std::sync::atomic::{AtomicIsize, Ordering};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -75,16 +75,20 @@ pub(crate) fn wheel_step(delta: i16) -> Option<usize> {
     }
 }
 
+/// True when the wheel at `pt` is ours: over a taskbar, but not its notification area. Runs on
+/// every wheel event inside the low-level hook, so it must stay well under a millisecond.
+pub(crate) fn over_taskbar_outside_tray(pt: POINT) -> bool {
+    let root = unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) };
+    matches!(win::class_name(root).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") && !over_tray_area(root, pt.x, pt.y)
+}
+
 unsafe extern "system" fn on_mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
         let primary = primary_down_msg(SWAPPED.load(Ordering::Relaxed) != 0);
         match wparam.0 as u32 {
             WM_MOUSEWHEEL => {
-                let root = GetAncestor(WindowFromPoint(info.pt), GA_ROOT);
-                if matches!(win::class_name(root).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
-                    && !over_tray_area(root, info.pt.x, info.pt.y)
-                {
+                if over_taskbar_outside_tray(info.pt) {
                     let delta = (info.mouseData >> 16) as i16;
                     if let Some(step) = wheel_step(delta) {
                         post(WM_WHEEL, step, 0);
@@ -108,6 +112,33 @@ mod tests {
         assert_eq!(wheel_step(-120), Some(1));
         assert_eq!(wheel_step(120), Some(usize::MAX));
         assert_eq!(wheel_step(0), None);
+    }
+
+    /// Windows silently removes a low-level hook that keeps the mouse waiting, so the wheel
+    /// test it runs on every event must stay fast, wherever the pointer is.
+    #[test]
+    fn wheel_check_in_the_hook_stays_under_a_millisecond() {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+        let mut points = vec![POINT { x: 0, y: 0 }, POINT { x: 400, y: 300 }, POINT { x: -5000, y: -5000 }];
+        if let Ok(bar) = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) } {
+            let mut r = RECT::default();
+            if unsafe { GetWindowRect(bar, &mut r) }.is_ok() {
+                points.push(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+                points.push(POINT { x: r.right - 5, y: (r.top + r.bottom) / 2 });
+            }
+        }
+        let mut times = Vec::new();
+        for _ in 0..1000 {
+            for &pt in &points {
+                let t = std::time::Instant::now();
+                std::hint::black_box(over_taskbar_outside_tray(pt));
+                times.push(t.elapsed());
+            }
+        }
+        times.sort();
+        let p99 = times[times.len() * 99 / 100];
+        assert!(p99 < std::time::Duration::from_millis(1), "p99 {p99:?} over {} wheel checks", times.len());
     }
 
     #[test]
