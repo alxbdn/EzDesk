@@ -121,3 +121,8 @@ pub fn press(keys: &[VIRTUAL_KEY]) {
         SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
     }
 }
+
+// A fresh Windows has no VCRUNTIME140.dll: EzDesk.exe must carry its C runtime
+// (`.cargo/config.toml`), or it fails to start with a "was not found" system error.
+#[cfg(target_env = "msvc")]
+const _: () = assert!(cfg!(target_feature = "crt-static"), "build with +crt-static (.cargo/config.toml): EzDesk.exe would need VCRUNTIME140.dll");

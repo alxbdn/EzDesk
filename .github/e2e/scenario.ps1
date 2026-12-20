@@ -32,7 +32,9 @@ public static class E2E {
     public static Guid Desktop(IntPtr h) { Guid g; Marshal.ThrowExceptionForHR(Vdm.GetWindowDesktopId(h, out g)); return g; }
 
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+    public static IntPtr ByClass(string cls) { return FindWindow(cls, null); }
+    public static IntPtr ByTitle(string title) { return FindWindow(null, title); }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -41,8 +43,34 @@ public static class E2E {
     public static void Down() { mouse_event(0x0002, 0, 0, 0, IntPtr.Zero); }
     public static void Up() { mouse_event(0x0004, 0, 0, 0, IntPtr.Zero); }
     public static void Wheel(int delta) { mouse_event(0x0800, 0, 0, delta, IntPtr.Zero); }
+
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    public static string RootClassAt(int x, int y) {
+        var p = new POINT { X = x, Y = y };
+        var sb = new StringBuilder(256);
+        GetClassName(GetAncestor(WindowFromPoint(p), 2), sb, 256);
+        return sb.ToString();
+    }
 }
 '@
+
+function Note([string]$text) {
+    Write-Host "  $text"
+    Add-Content (Join-Path $Results 'progress.txt') "  $text"
+}
+
+# Index of the current desktop and the desktop count, straight from Explorer's registry state.
+function Desk {
+    $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops' -ErrorAction SilentlyContinue
+    if (-not $k -or -not $k.VirtualDesktopIDs) { return 'desktops: n/a' }
+    $ids = $k.VirtualDesktopIDs; $n = $ids.Length / 16
+    $cur = $k.CurrentVirtualDesktop
+    $i = if ($cur) { (0..($n - 1) | Where-Object { -not (Compare-Object $ids[($_ * 16)..($_ * 16 + 15)] $cur) } | Select-Object -First 1) } else { $null }
+    "desktop $(if ($null -ne $i) { $i + 1 } else { '?' }) of $n"
+}
 
 function Wait-Until([scriptblock]$cond, [int]$seconds, [string]$what) {
     $end = (Get-Date).AddSeconds($seconds)
@@ -51,11 +79,19 @@ function Wait-Until([scriptblock]$cond, [int]$seconds, [string]$what) {
 }
 
 function New-TestWindow([string]$title, [int]$x) {
-    $code = "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = '$title'; " +
-            "`$f.StartPosition = 'Manual'; `$f.Location = New-Object Drawing.Point($x, 120); `$f.Size = New-Object Drawing.Size(520, 360); [Windows.Forms.Application]::Run(`$f)"
-    Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-Command', $code | Out-Null
-    Wait-Until { [E2E]::FindWindow($null, $title) -ne [IntPtr]::Zero } 30 "window '$title'"
-    [E2E]::FindWindow($null, $title)
+    $script = Join-Path $env:TEMP "window-$x.ps1"
+    Set-Content $script @"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+`$f = New-Object Windows.Forms.Form
+`$f.Text = '$title'
+`$f.StartPosition = 'Manual'
+`$f.Location = New-Object Drawing.Point($x, 120)
+`$f.Size = New-Object Drawing.Size(520, 360)
+[Windows.Forms.Application]::Run(`$f)
+"@
+    Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$script`"" | Out-Null
+    Wait-Until { [E2E]::ByTitle($title) -ne [IntPtr]::Zero } 90 "window '$title'"
+    [E2E]::ByTitle($title)
 }
 
 function Glide([int]$x0, [int]$y0, [int]$x1, [int]$y1, [int]$steps = 30) {
@@ -69,16 +105,25 @@ New-Item -ItemType Directory -Force $Results | Out-Null
 Add-Content (Join-Path $Results 'progress.txt') "scenario started $(Get-Date -Format s)"
 $log = Join-Path $env:TEMP 'EzDesk-debug.log'
 try {
-    $null = Step 'taskbar is up' { Wait-Until { [E2E]::FindWindow('Shell_TrayWnd', $null) -ne [IntPtr]::Zero } 120 'the taskbar'; $true }
+    $null = Step 'taskbar is up' { Wait-Until { [E2E]::ByClass('Shell_TrayWnd') -ne [IntPtr]::Zero } 120 'the taskbar'; $true }
     $local = Join-Path $env:LOCALAPPDATA 'EzDesk-e2e'
     Copy-Item $App $local -Recurse -Force
-    Start-Process (Join-Path $local 'EzDesk.exe')
+    # The sandbox inherits Smart App Control, which blocks the unsigned EzDesk.exe. The sandbox is
+    # thrown away at the end, so turn it off here only, never on a real machine.
+    if ($env:USERNAME -ne 'WDAGUtilityAccount') { throw 'scenario.ps1 only runs inside Windows Sandbox: use start.ps1' }
+    $ci = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
+    if ((Get-ItemProperty $ci -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState -ne 0) {
+        Set-ItemProperty $ci VerifiedAndReputablePolicyState 0 -Type DWord
+        & CiTool.exe --refresh --json | Out-Null
+    }
+    $null = Step 'EzDesk.exe is allowed to run' { Start-Process (Join-Path $local 'EzDesk.exe'); $true }
     $null = Step 'EzDesk starts and adds its tray icon' { Wait-Until { (Test-Path $log) -and ((Get-Content $log -Raw) -match 'tray icon added') } 60 'tray icon added'; $true }
     Start-Sleep -Seconds 3
 
     $a = New-TestWindow 'EzDesk E2E A' 80
     $b = New-TestWindow 'EzDesk E2E B' 700
     $deskA = [E2E]::Desktop($a)
+    Note "before the drag: $(Desk)"
 
     $r = New-Object E2E+RECT; [void][E2E]::GetWindowRect($b, [ref]$r)
     $grabX = $r.Left + 160; $grabY = $r.Top + 14
@@ -88,20 +133,25 @@ try {
     [E2E]::Down(); Start-Sleep -Milliseconds 400
     Glide $grabX $grabY ($grabX + 40) ($grabY + 10) 10
     Glide ($grabX + 40) ($grabY + 10) ($sw - 2) ([int]($sh / 2)) 40
-    Start-Sleep -Milliseconds 2500
+    Start-Sleep -Milliseconds 1200   # one switch: EzDesk slides again every 0.75 s while held
     [E2E]::Up(); Start-Sleep -Seconds 2
-    $null = Step 'holding B at the right edge carries it to a new desktop' {
-        ([E2E]::Desktop($b) -ne $deskA) -and [E2E]::OnCurrent($b) -and -not [E2E]::OnCurrent($a)
+    Note "after the drop: $(Desk)"
+    $null = Step 'holding B 1.2 s at the right edge carries it to a new desktop 2' {
+        ((Desk) -eq 'desktop 2 of 2') -and ([E2E]::Desktop($b) -ne $deskA) -and [E2E]::OnCurrent($b) -and -not [E2E]::OnCurrent($a)
     }
 
-    $tb = [E2E]::FindWindow('Shell_TrayWnd', $null)
+    $tb = [E2E]::ByClass('Shell_TrayWnd')
     $t = New-Object E2E+RECT; [void][E2E]::GetWindowRect($tb, [ref]$t)
-    [void][E2E]::SetCursorPos([int]($t.Left + ($t.Right - $t.Left) * 0.2), [int](($t.Top + $t.Bottom) / 2)); Start-Sleep -Milliseconds 300
+    $wx = [int]($t.Left + ($t.Right - $t.Left) * 0.2); $wy = [int](($t.Top + $t.Bottom) / 2)
+    [void][E2E]::SetCursorPos($wx, $wy); Start-Sleep -Milliseconds 300
+    Note "wheel at ($wx, $wy) over '$([E2E]::RootClassAt($wx, $wy))'"
     [E2E]::Wheel(120); Start-Sleep -Seconds 2
-    $null = Step 'wheel up on the taskbar goes back to desktop 1' { [E2E]::OnCurrent($a) -and -not [E2E]::OnCurrent($b) }
+    Note "after wheel up: $(Desk)"
+    $null = Step 'wheel up on the taskbar goes back to desktop 1' { ((Desk) -eq 'desktop 1 of 2') -and [E2E]::OnCurrent($a) -and -not [E2E]::OnCurrent($b) }
 
     [E2E]::Wheel(-120); Start-Sleep -Seconds 2
-    $null = Step 'wheel down on the taskbar goes to desktop 2' { [E2E]::OnCurrent($b) -and -not [E2E]::OnCurrent($a) }
+    Note "after wheel down: $(Desk)"
+    $null = Step 'wheel down on the taskbar goes to desktop 2' { ((Desk) -eq 'desktop 2 of 2') -and [E2E]::OnCurrent($b) -and -not [E2E]::OnCurrent($a) }
 } catch {
     $steps.Add([pscustomobject]@{ step = 'scenario'; pass = $false; error = $_.Exception.Message })
     Write-Host "[FAIL] scenario $($_.Exception.Message)"

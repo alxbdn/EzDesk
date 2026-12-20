@@ -35,6 +35,7 @@ Core logic sits in deep modules behind narrow seams so `cargo test` exercises po
 - `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`, following the Windows taskbar Light/Dark theme with an `#E53935` brand underline).
 - `hooks.rs`: dedicated `WH_MOUSE_LL` thread (taskbar wheel outside `TrayNotifyWnd` + non-blocking primary button press) plus `SetWinEventHook` for `EVENT_SYSTEM_MOVESIZESTART`/`END`. Never installs a keyboard hook.
 - `layered.rs`, `ui.rs`, `system.rs`, `win.rs`: offscreen Direct2D premultiplied `Surface` and encapsulated `Layered` window (`draw`, `resize`, `present`, `hide`, `Drop`), EzDesign Light/Dark `Theme` tokens + shared Direct2D helpers, INI settings, Windows theme queries, single-pass `tray_icon_status`, startup/MSIX/admin helpers, and Win32 utilities.
+- `.cargo/config.toml`: links the C runtime statically (`+crt-static`), so `EzDesk.exe` starts on a fresh Windows without `VCRUNTIME140.dll`; a compile-time assertion in `src/win.rs` refuses any build without it.
 - `.github/scripts/build.rs`: embeds `brand/ezdesk.ico` and version metadata into `EzDesk.exe` via `rc.exe` and `Cargo.toml`'s version.
 
 ## Data flow
