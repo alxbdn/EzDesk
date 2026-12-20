@@ -1,6 +1,6 @@
 # Roadmap
 
-What EzDesk plans next, in rough order. Plans change; the [issues](https://github.com/alxbdn/ezdesk/issues) and [pull requests](https://github.com/alxbdn/ezdesk/pulls) show what is in progress. What EzDesk will not do is just as stable: no account, no telemetry, no keyboard shortcuts to learn, nothing sent off the computer.
+These are the next plans for EzDesk, in approximate order. Plans change. The [issues](https://github.com/alxbdn/ezdesk/issues) and [pull requests](https://github.com/alxbdn/ezdesk/pulls) show the work in progress. The limits of EzDesk do not change: no account, no telemetry, no keyboard shortcuts to learn, and no data that leaves the computer.
 
 ## Reliability and compatibility
 

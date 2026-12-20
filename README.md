@@ -20,7 +20,7 @@ Move windows between virtual desktops with the mouse alone, on Windows 11, with 
 
 **[Get EzDesk from the Microsoft Store](https://apps.microsoft.com/detail/9MV9P36W441C)**, click **Get**, then **Open**. It's signed by Microsoft, so there's no warning, and it updates itself.
 
-It starts with Windows; you can turn that off in **Settings › Apps › Startup**. No numbered icon near the clock? Click the **^** arrow next to it and drag the icon onto the taskbar.
+It starts with Windows. To stop this, go to **Settings › Apps › Startup**. If the numbered icon is not near the clock, click the **^** arrow next to the clock. Drag the icon to the taskbar.
 
 ### From the zip (no Store, no admin, no console)
 
@@ -31,30 +31,30 @@ It starts with Windows; you can turn that off in **Settings › Apps › Startup
 5. No numbered icon near the clock? Click the **^** arrow next to it and drag the icon onto the taskbar
 6. Right-click the icon → **Start with Windows**, so it starts by itself next time
 
-> **"Windows protected your PC"?** Click **More info** → **Run anyway**. The exe isn't code-signed, so Windows doesn't recognize it. The zip is built by [GitHub Actions](.github/workflows/release.yml) from the code in this repo. Step 2 usually prevents the warning.
+> **"Windows protected your PC"?** Click **More info** → **Run anyway**. The exe has no code signature, so Windows does not recognize it. [GitHub Actions](.github/workflows/release.yml) builds the zip from the code in this repository. Step 2 usually prevents the warning.
 
 Keep the folder where you extracted it: "Start with Windows" points to it. If you move the folder, start `EzDesk.exe` once from the new place and it follows.
 
 ## How it works
 
-Everything is done with the mouse.
+You use EzDesk with the mouse only.
 
 | Action | Effect |
 |---|---|
-| Hold a window by its title bar for a moment (moving it or not) | A drop of light appears against the left and right edges of the screen, half-way down, glued to the edge and running out into long thin points |
+| Hold a window by its title bar for a moment (moving it or not) | A red drop shows on the left and right edges of the screen, half-way down. Each drop touches the edge and ends in long thin points |
 | Bring the window to an edge | That drop grows longer and thicker, and a tile next to it shows the number of the desktop you'd land on |
-| Hold it against the edge | The drop fills with white from its middle, then you slide to the previous / next desktop with the window in hand, one every 0.75 s. Past the last desktop, the tile shows a **+** and a new desktop is made |
-| Let go | The window stays on the desktop you're on; the drops go away |
+| Hold it against the edge | The drop fills with white from its middle. Then you go to the previous or next desktop with the window, one desktop every 0.75 s. After the last desktop, the tile shows a **+** and EzDesk makes one new desktop. One hold makes one new desktop at most |
+| Let go | The window stays on the current desktop. The drops disappear |
 | Scroll on the taskbar | Previous / next desktop |
 | Scroll on the tray (volume, clock…) | Normal Windows behavior, volume still works |
 | Click the tray icon (the desktop number) | Task View |
-| Right-click the tray icon | Task View, Hold a window to move it between desktops, Show this icon on the taskbar, Taskbar: show apps from all desktops, Start with Windows, Help, Restart, Exit |
+| Right-click the tray icon | The tray menu opens with **Task View** and **Hold a window to move it between desktops**. Next come **Show this icon on the taskbar** and **Taskbar: show apps from all desktops**. The last options are **Start with Windows**, **Help**, **Restart**, and **Exit** |
 
 Windows' Snap keeps working: let go against the edge before the drop fills (0.75 s) and the window snaps to half the screen as usual.
 
-The first time you switch desktops while the taskbar only shows the current desktop's apps, EzDesk offers, in a notification, to show them all: click it and it's done (the Store version opens the Settings page where it's one switch).
+Sometimes the taskbar shows only the apps of the current desktop. The first time you change desktops in this case, a notification offers to show all apps. Click the notification to change the setting. The Store version opens the Settings page with this switch.
 
-**Taskbar: show apps from all desktops** (tray menu) turns on Windows' own setting, so the taskbar marks every open app on every desktop, not only the ones on the current desktop. Clicking an app that's on another desktop takes you there. In the Store version, it opens the Settings page (Multitasking › Desktops) where you change it.
+**Taskbar: show apps from all desktops** (tray menu) activates a Windows setting. Then the taskbar shows the open apps of all desktops, not only of the current desktop. Click an app on another desktop to go to that desktop. In the Store version, this option opens the Settings page (Multitasking › Desktops) with the setting.
 
 EzDesk 1.3 dropped the keyboard shortcuts of earlier versions (`Alt + 1…9`, `Alt + Shift + 1…9`), and 1.4 its dock of desktops: it's the bumps and the taskbar now.
 
@@ -69,14 +69,18 @@ Don't keep both installed: they'd both react to the same mouse moves.
 
 Windows won't let a normal program act on admin windows. In the simple install, holding Task Manager, an installer or an admin terminal therefore doesn't bring up the drops of light. Scrolling on the taskbar still works.
 
-Admin mode fixes that. It copies the app to `C:\Program Files\EzDesk\`, makes that folder admin-only for writing, and registers an **EzDesk** scheduled task that starts it at logon with admin rights, with no UAC prompt each time.
+Admin mode fixes that. It does these steps:
 
-- **From the zip:** double-click `admin\Install admin mode.cmd` (one UAC prompt). Remove it with `admin\Uninstall admin mode.cmd`.
+- It copies the app to `C:\Program Files\EzDesk\`.
+- It lets only administrators write to that folder.
+- It adds an **EzDesk** scheduled task. The task starts EzDesk at sign-in with admin rights, and shows no UAC prompt.
+
+- **From the zip:** double-click `admin\Install admin mode.cmd` (one UAC prompt). To delete it, double-click `admin\Uninstall admin mode.cmd`.
 - **From a clone of this repo:** `cargo build --release`, then `powershell -ExecutionPolicy Bypass -File .\admin\install.ps1`. It downloads the DLLs (SHA256-checked).
 
 It also turns off the simple install's "Start with Windows", so only one copy runs. Installing over an admin mode from before the rename (`C:\Program Files\DesktopSwitcher\` and its "Desktop Switcher" task), or from the AutoHotkey versions (1.3 and earlier), replaces it.
 
-The folder is locked because the app runs as admin, and so does everything it loads. Otherwise any program running as you could replace one of those files and gain admin rights at your next login.
+Only administrators can write to the folder, because the app and all the files it loads run as admin. Otherwise any program running as you could replace one of those files and gain admin rights at your next login.
 
 ## Build it yourself
 
@@ -89,15 +93,34 @@ powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Ve
 
 The script builds `EzDesk.exe`, downloads pinned versions of VirtualDesktopAccessor, checks their SHA256, and writes `dist\EzDesk.zip`. Pushing a `v*` tag runs the same build on GitHub Actions and publishes the release.
 
-The code, in `src\`: `controller.rs` (lifecycle policy and menu commands), `hold.rs` (hold-and-carry session), `desktops.rs` (Windows' virtual desktops behind one seam, with two adapters: `native.rs`, compiled in, for Windows 11 24H2+, and `vda.rs`, the DLL, for older Windows), `ui.rs`, `layered.rs` and `bumps.rs` (EzDesign theme and side drops), `tray.rs`, `badge.rs` and `menu.rs` (the desktop number and its menu), `coach.rs` (Settings guides), `hooks.rs` (the mouse), `system.rs` (settings, startup, taskbar) and `main.rs`, which wires them together. The tests (`cargo test`) never touch your desktops or your screen.
+The code is in `src\`:
 
-Bug reports and ideas are welcome in the [issues](https://github.com/alxbdn/ezdesk/issues). See [CONTRIBUTING.md](.github/CONTRIBUTING.md) to send a change, [architecture.md](architecture.md) for how the code is organized, [ROADMAP.md](.github/ROADMAP.md) for what comes next, [GOVERNANCE.md](.github/GOVERNANCE.md) for who decides what, [SECURITY.md](.github/SECURITY.md) to report a vulnerability privately, and the [code of conduct](.github/CODE_OF_CONDUCT.md).
+- `controller.rs`: the lifecycle policy and the menu commands.
+- `hold.rs`: the session that holds and carries a window.
+- `desktops.rs`: the Windows virtual desktops behind one seam, with two adapters. The exe includes `native.rs`, for Windows 11 24H2 and later. `vda.rs` uses the DLL, for older Windows versions.
+- `ui.rs`, `layered.rs`, and `bumps.rs`: the EzDesign theme and the side drops.
+- `tray.rs`, `badge.rs`, and `menu.rs`: the desktop number and its menu.
+- `coach.rs`: the Settings guides.
+- `hooks.rs`: the mouse.
+- `system.rs`: the settings, the startup, and the taskbar.
+- `main.rs`: connects all the parts.
+
+The tests (`cargo test`) never touch your desktops or your screen.
+
+Bug reports and ideas are welcome in the [issues](https://github.com/alxbdn/ezdesk/issues). Read these files for more information:
+
+- [CONTRIBUTING.md](.github/CONTRIBUTING.md): how to send a change.
+- [architecture.md](architecture.md): how the code works.
+- [ROADMAP.md](.github/ROADMAP.md): the next steps.
+- [GOVERNANCE.md](.github/GOVERNANCE.md): who makes the decisions.
+- [SECURITY.md](.github/SECURITY.md): how to report a vulnerability privately.
+- The [code of conduct](.github/CODE_OF_CONDUCT.md).
 
 ## Troubleshooting
 
-- **"Not compatible with this Windows" after a Windows update:** VirtualDesktopAccessor relies on undocumented Windows internals that sometimes change between builds. EzDesk tries it in a separate process first (compiled in, then the DLL), so a mismatch doesn't crash it: the icon stays, moving windows between desktops is off. Check its [releases](https://github.com/Ciantic/VirtualDesktopAccessor/releases) for a newer `winvd` (`Cargo.toml`) or DLL (URL and SHA256 in `.github/scripts/build-release.ps1` and `admin\install.ps1`).
+- **"Not compatible with this Windows" after a Windows update:** VirtualDesktopAccessor uses undocumented Windows internals, and these sometimes change between builds. EzDesk tests each adapter in a separate process first: the compiled-in one, then the DLL. Thus a mismatch does not stop EzDesk. The icon stays, but EzDesk cannot move windows between desktops. Check its [releases](https://github.com/Ciantic/VirtualDesktopAccessor/releases) for a newer `winvd` (`Cargo.toml`) or DLL (URL and SHA256 in `.github/scripts/build-release.ps1` and `admin\install.ps1`).
 - **Tooltip says "waiting for Windows virtual desktops":** Windows isn't answering yet, which is normal for a few seconds after login. If it stays that way, use **Restart** from the icon's menu.
-- **Can't find it after double-clicking:** it's running, but Windows put the icon under the `^` arrow next to the clock. Windows doesn't let apps show their own icon, so each time it starts, if the icon is hidden, EzDesk says so in a notification: click it to open the Settings page where you turn it on (Windows 11: Taskbar › Other system tray icons). Don't want it? Untick **Remind me when this icon is hidden** in the tray menu; it also stops by itself after three reminders closed without a click. You can also drag it out of `^` onto the taskbar. Double-clicking the exe again just restarts it.
+- **You cannot find it after you double-click it:** EzDesk runs, but Windows put the icon under the `^` arrow next to the clock. Windows does not let apps show their own icon. So, each time EzDesk starts with a hidden icon, it shows a notification. Click the notification to open the Settings page where you show the icon (Windows 11: Taskbar › Other system tray icons). After three reminders that you close without a click, EzDesk stops the reminders. You can also drag the icon from `^` to the taskbar. If you double-click the exe again, EzDesk restarts.
 - **Something else:** `%TEMP%\EzDesk-debug.log` says what went wrong at start-up.
 
 Tested on Windows 11 26H2 (build 26300).

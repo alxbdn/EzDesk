@@ -4,7 +4,12 @@ Thanks for your interest! Bug reports, ideas, and pull requests are all welcome.
 
 ## Report a bug or suggest an idea
 
-Open an [issue](https://github.com/alxbdn/ezdesk/issues). For a bug, include your EzDesk version, Windows version and build number (`winver`), how you installed it (Microsoft Store, zip, or admin mode), what you did, what you expected, and what happened.
+Open an [issue](https://github.com/alxbdn/ezdesk/issues). For a bug, include this information:
+
+- your EzDesk version
+- your Windows version and build number (`winver`)
+- how you installed EzDesk: Microsoft Store, zip, or admin mode
+- what you did, what you expected, and what happened
 
 For a **security problem**, do not open an issue: follow [SECURITY.md](SECURITY.md).
 
@@ -32,12 +37,12 @@ The source lives in `src/`, with a vendored copy of `winvd` in `vendor/winvd/` f
    ```
 
 5. Sign off every commit (`git commit -s`), see [Developer Certificate of Origin](#developer-certificate-of-origin).
-6. Open the pull request with a short description of what changes for the user, whether you tested it on Windows, and screenshots or a clip for anything visible.
+6. Open the pull request. Describe what changes for the user, and say if you tested it on Windows. Add screenshots or a clip for visible changes.
 
 ## Test policy
 
 - **New functionality must come with tests** in `cargo test`. Keep Windows APIs behind traits (`Adapter`, `WinOps`) and pure helpers so tests run headless without touching real desktops or windows.
-- **Every bug fix must come with a regression test** that fails before the fix and passes after it, unless the bug only reproduces against live Windows internals (say why in the pull request).
+- **Every bug fix must come with a regression test.** The test fails before the fix and passes after it. The only exception is a bug that occurs only with live Windows internals. In that case, say why in the pull request.
 
 ## Style
 
@@ -48,8 +53,8 @@ The source lives in `src/`, with a vendored copy of `winvd` in `vendor/winvd/` f
 
 ## Developer Certificate of Origin
 
-By signing off a commit (`Signed-off-by: Your Name <email>`, added by `git commit -s`), you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the change, or have the right to submit it under the project's license.
+`git commit -s` adds a sign-off line (`Signed-off-by: Your Name <email>`) to the commit. With this line, you certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/). It says that you wrote the change, or that you have the right to submit it under the project's license.
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the [MIT License](../LICENSE).
+When you contribute, you agree to license your contribution under the [MIT License](../LICENSE).
