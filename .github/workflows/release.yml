@@ -16,6 +16,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check release notes
+        if: github.ref_type == 'tag'
+        shell: powershell
+        run: |
+          $v = $env:GITHUB_REF_NAME.TrimStart('v')
+          $notes = "docs\release-notes\$env:GITHUB_REF_NAME.md"
+          if (-not (Test-Path $notes)) { throw "Missing $notes. Add the release notes on main before you push the tag." }
+          if ((Get-Content $notes -Raw) -notmatch "## What's new in $([regex]::Escape($v))") { throw "$notes must start with: ## What's new in $v" }
+
       - name: Tests
         shell: powershell
         run: cargo test --release --locked
@@ -63,8 +72,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # What's new in this version, then the install text that every release shares.
+          $body = (Get-Content "docs\release-notes\$env:GITHUB_REF_NAME.md" -Raw) + "`n" + (Get-Content .github\release-notes.md -Raw)
+          [IO.File]::WriteAllText("$PWD\dist\release-body.md", $body, (New-Object Text.UTF8Encoding $false))
           gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\EzDesk.msix `
-            --title "EzDesk $env:GITHUB_REF_NAME" --notes-file .github\release-notes.md
+            --title "EzDesk $env:GITHUB_REF_NAME" --notes-file dist\release-body.md
 
   reports:
     if: github.ref_type == 'tag'

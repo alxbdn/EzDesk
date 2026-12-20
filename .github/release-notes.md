@@ -1,27 +1,27 @@
-**Easiest: [get it from the Microsoft Store](https://apps.microsoft.com/detail/9MV9P36W441C)**: no warning, automatic updates.
+## Install
 
-**Or download `EzDesk.zip` below**, then:
+**From the Microsoft Store (recommended):** [Get EzDesk](https://apps.microsoft.com/detail/9MV9P36W441C). The Store version shows no security warning and updates automatically.
 
-1. Right-click the zip → **Properties** → tick **Unblock** → **OK**
-2. Right-click the zip → **Extract All…** → pick your **Documents** folder
-3. Open the folder and double-click **EzDesk.exe**
-4. No numbered icon near the clock? Click **^** and drag it onto the taskbar
-5. Right-click the icon → **Start with Windows**
+**From the zip file:**
 
-**New in 1.5.0**
+1. Download `EzDesk.zip` below.
+2. Right-click the zip file and select **Properties**. Select **Unblock**, then select **OK**.
+3. Right-click the zip file and select **Extract All**. Select your **Documents** folder.
+4. Open the folder and double-click **EzDesk.exe**.
+5. If the numbered icon is not near the clock, click **^**. Drag the icon to the taskbar.
+6. Right-click the icon and select **Start with Windows**.
 
-- **A new look.** EzDesk uses the EzDesign colors and a new logo. The tray menu and the tray number follow the Windows light or dark theme.
-- **Red edge drops.** Hold a window by its title bar: a red drop shows on each side of the screen. Hold the window at an edge, and the drop fills with white until you slide to the next desktop.
-- **The tray number slides sideways**, like the Windows desktop switch. It is larger, centered, and sharper.
-- **One new desktop for each hold.** At the right edge of the last desktop, EzDesk makes one new desktop only, however long you hold.
-- **Starts on any Windows.** EzDesk no longer needs the Visual C++ runtime ("VCRUNTIME140.dll was not found").
-- **Mini-dock removed.** Click the tray number to open Task View.
-- **Smaller download:** 0.4 MB.
+When you update from the zip file, EzDesk keeps the **Start with Windows** setting.
 
-Updating from the zip: "Start with Windows" carries over by itself.
+### If Windows shows "Windows protected your PC"
 
-If Windows says *"Windows protected your PC"*: **More info** → **Run anyway**. The exe isn't code-signed. This zip was built by GitHub Actions from this repository's code; its SHA256 is in `EzDesk.zip.sha256`.
+Select **More info**, then **Run anyway**. `EzDesk.exe` has no code signature. GitHub Actions builds this zip file from the code in this repository. `EzDesk.zip.sha256` contains the SHA256 hash of the zip file.
 
-`EzDesk.msix` is the package for the Microsoft Store submission. It is unsigned, so do not install it directly.
+### Other files
 
-Power users: admin mode (also works with admin windows) is in the zip's `admin\` folder. See the [README](https://github.com/alxbdn/ezdesk#power-users-admin-mode).
+- `EzDesk.msix` is the package for the Microsoft Store submission. It has no signature. Do not install it directly.
+- `ezdesk-reports.zip` contains the software bill of materials and the security and stress reports.
+
+### Admin mode
+
+Admin mode lets EzDesk work with windows that run as administrator. The `admin\` folder in the zip file contains it. The [README](https://github.com/alxbdn/ezdesk#power-users-admin-mode) gives the steps.
