@@ -78,7 +78,7 @@ The modules:
 | Idle smoke | `.github/scripts/smoke.ps1`, CI job `smoke` | Runs `EzDesk.exe` 45 s untouched: < 1 % CPU, < 60 MB, no handle/GDI/USER growth. Refuses to run next to a running EzDesk |
 | Admin mode | CI job `admin-mode` | Runs `admin/install.ps1` on a clean runner, again over that install, then `admin/uninstall.ps1`. It checks the files, the `EzDesk` task with admin rights, and the cleanup |
 | End-to-end | `.github/e2e/scenario.ps1`: CI job `e2e` on the runner, or `start.ps1` in Windows Sandbox (no network) | Mouse only. Hold a window 2.6 s at the right edge: EzDesk makes exactly one new desktop. Turn the wheel on the taskbar: EzDesk goes back and forth. The public `IVirtualDesktopManager` API checks each step. It runs on every PR (CI job `e2e`) and locally in Sandbox |
-| App icon | `.github/scripts/make-app-icon.ps1` → `brand/ezdesk.ico` | Drawn from vectors at 16–256 px. Sizes 16–32 px align to the pixel grid |
+| App icon | `.github/scripts/make-app-icon.ps1` → `brand/ezdesk.ico`, `brand/ezdesk-128.png`, `brand/ezdesk-1080.png` | Drawn from vectors at 16–256 px. Sizes 16–32 px align to the pixel grid |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
 | Dynamic stress & fuzz | `src/fuzz_stress.rs` (state machines, UTF-8 parser, exhaustive `i16` wheel, pin-leak invariant, p95 tick latency) | `cargo test --release --locked -- --ignored stress_fuzz --nocapture` |
 | SCA, SAST & Dependabot | `.github/workflows/security.yml`, `.github/deny.toml`, `.github/dependabot.yml` | `cargo deny`, CodeQL (`rust`, `actions`), weekly Dependabot |

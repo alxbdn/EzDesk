@@ -160,6 +160,14 @@ mod tests {
     }
 
     #[test]
+    fn brand_images_have_the_size_their_name_promises() {
+        for (png, want) in [(&include_bytes!("../brand/ezdesk-128.png")[..], 128), (&include_bytes!("../brand/ezdesk-1080.png")[..], 1080)] {
+            let side = |at: usize| u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]);
+            assert_eq!((side(16), side(20)), (want, want));
+        }
+    }
+
+    #[test]
     fn startup_icon_is_the_icon_build_rs_embeds() {
         let build_rs = include_str!("../.github/scripts/build.rs");
         assert!(build_rs.contains(&format!("{APP_ICON_ID} ICON \"{{icon}}\"")), "build.rs must embed the app icon as resource {APP_ICON_ID}");
