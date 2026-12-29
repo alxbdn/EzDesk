@@ -1,6 +1,7 @@
 # Builds brand\ezdesk.ico (the app icon embedded in EzDesk.exe) from the geometry of brand\ezdesk.svg.
-# Each size is drawn from vectors, not scaled down from a bitmap. 16-24 px use a pixel-snapped
-# variant: the "Ez" monogram is unreadable there, so the monitor frame and stand carry the logo.
+# Also draws brand\ezdesk-128.png (reports) and brand\ezdesk-1080.png (Store) next to it.
+# Each size is drawn from vectors, not scaled down from a bitmap. 16-32 px use a pixel-snapped
+# variant, because the dots under the screen blur there.
 # Usage: .\.github\scripts\make-app-icon.ps1 [-Out brand\ezdesk.ico] [-PreviewDir <folder>]
 param([string]$Out, [string]$PreviewDir)
 $ErrorActionPreference = 'Stop'
@@ -31,45 +32,29 @@ function Tile([Drawing.Graphics]$g, [double]$x, [double]$y, [double]$w, [double]
 function Frame([int]$s) {
     $bmp = New-Object Drawing.Bitmap $s, $s, ([Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'; $g.TextRenderingHint = 'AntiAliasGridFit'
+    $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
     $g.Clear([Drawing.Color]::Transparent)
+    Tile $g 0 0 $s ($s * 112 / 512)
+    $wb = [Drawing.Brushes]::White
     if ($s -le 32) {
-        # Pixel grid: whole-pixel frame edges with 1 px corners cut, a stand two rows below it.
-        Tile $g 0 0 $s ($s * 0.22)
+        # Pixel grid: whole-pixel screen edges, and a pager of whole pixels mirrored around the centre.
+        $d = if ($s -lt 28) { 2 } else { 3 }
+        $gap = if ($s -lt 24) { 1 } else { 2 }
+        $x = [math]::Round($s * 0.11); $y = [math]::Round($s * 0.15); $h = [math]::Round($s * 0.5)
+        $g.FillPath($wb, (RoundRect $x $y ($s - 2 * $x) $h ($s * 0.11)))
+        $pill = 2 * [math]::Round($s * 0.12)
+        $px = ($s - $pill) / 2; $py = $y + $h + $gap
+        $side = $gap + $d
         $g.SmoothingMode = 'None'; $g.PixelOffsetMode = 'Default'
-        $p = if ($s -le 24) { 1 } else { 2 }
-        $fx = [math]::Round($s * 0.19); $fy = [math]::Round($s * 0.20)
-        $fw = $s - 2 * $fx; $fh = [math]::Round($s * 0.45)
-        $wb = [Drawing.Brushes]::White
-        $g.FillRectangle($wb, $fx + 1, $fy, $fw - 2, $p)
-        $g.FillRectangle($wb, $fx + 1, $fy + $fh - $p, $fw - 2, $p)
-        $g.FillRectangle($wb, $fx, $fy + 1, $p, $fh - 2)
-        $g.FillRectangle($wb, $fx + $fw - $p, $fy + 1, $p, $fh - 2)
-        $sx = [math]::Round($s * 0.34)
-        $g.FillRectangle($wb, $sx, [math]::Round($s * 0.78), $s - 2 * $sx, $p)
-        if ($s -ge 24) {
-            $g.SmoothingMode = 'AntiAlias'
-            $path = New-Object Drawing.Drawing2D.GraphicsPath
-            $path.AddString('Ez', (New-Object Drawing.FontFamily 'Segoe UI'), 1, 100, (New-Object Drawing.PointF 0, 0), [Drawing.StringFormat]::GenericTypographic)
-            $b = $path.GetBounds(); $k = [math]::Round(($fh - 2 * $p) * 0.55) / $b.Height
-            $m = New-Object Drawing.Drawing2D.Matrix
-            $m.Translate($s / 2, $fy + $fh / 2); $m.Scale($k, $k); $m.Translate(-($b.X + $b.Width / 2), -($b.Y + $b.Height / 2))
-            $path.Transform($m); $g.FillPath($wb, $path)
-        }
+        $g.FillRectangle($wb, [int]$px, [int]$py, [int]$pill, $d)
+        $g.FillRectangle($wb, [int]($px - $side), [int]$py, $d, $d)
+        $g.FillRectangle($wb, [int]($px + $pill + $gap), [int]$py, $d, $d)
     } else {
-        $u = $s / 100.0
-        Tile $g (5 * $u) (5 * $u) (90 * $u) (22 * $u)
-        $pen = New-Object Drawing.Pen $white, (4.5 * $u)
-        $g.DrawPath($pen, (RoundRect (19 * $u) (22 * $u) (62 * $u) (44 * $u) (9 * $u)))
-        $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-        $g.DrawLine($pen, [float](34 * $u), [float](77 * $u), [float](66 * $u), [float](77 * $u))
-        $family = try { New-Object Drawing.FontFamily 'Segoe UI Variable Text' } catch { New-Object Drawing.FontFamily 'Segoe UI' }
-        $path = New-Object Drawing.Drawing2D.GraphicsPath
-        $path.AddString('Ez', $family, 1, 100, (New-Object Drawing.PointF 0, 0), [Drawing.StringFormat]::GenericTypographic)
-        $b = $path.GetBounds(); $k = (17.5 * $u) / $b.Height
-        $m = New-Object Drawing.Drawing2D.Matrix
-        $m.Translate(50 * $u, 44 * $u); $m.Scale($k, $k); $m.Translate(-($b.X + $b.Width / 2), -($b.Y + $b.Height / 2))
-        $path.Transform($m); $g.FillPath([Drawing.Brushes]::White, $path)
+        $u = $s / 512.0
+        $g.FillPath($wb, (RoundRect (56 * $u) (76 * $u) (400 * $u) (260 * $u) (64 * $u)))
+        $g.FillPath($wb, (RoundRect (196 * $u) (386 * $u) (120 * $u) (40 * $u) (20 * $u)))
+        $g.FillEllipse($wb, [float](116 * $u), [float](386 * $u), [float](40 * $u), [float](40 * $u))
+        $g.FillEllipse($wb, [float](356 * $u), [float](386 * $u), [float](40 * $u), [float](40 * $u))
     }
     $g.Dispose()
     return $bmp
@@ -94,4 +79,8 @@ foreach ($f in $frames) {
 }
 foreach ($f in $frames) { $w.Write([byte[]]$f[1]) }
 [IO.File]::WriteAllBytes($Out, $ico.ToArray())
+foreach ($s in 128, 1080) {
+    $bmp = Frame $s
+    $bmp.Save((Join-Path (Split-Path $Out) "ezdesk-$s.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+}
 Write-Host "Wrote $Out ($($sizes -join ', ') px)"

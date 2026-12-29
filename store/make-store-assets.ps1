@@ -1,4 +1,5 @@
-# Makes the Microsoft Store, Start menu, and Apps list logos from brand\ezdesk-1080.png (Logo A).
+# Makes the Microsoft Store, Start menu, and Apps list logos from brand\ezdesk-1080.png.
+# The targetsize logos are the frames of brand\ezdesk.ico, so 16-32 px stay on the pixel grid.
 # Generates standard scales plus Windows 11 targetsize + unplated variants so the icon renders
 # full-bleed without a background plate in the Start menu, Apps list, and taskbar.
 # Usage: .\store\make-store-assets.ps1 -OutDir <folder>
@@ -30,10 +31,15 @@ New-Logo 50  1.00 (Join-Path $OutDir 'StoreLogo.png')
 New-Logo 100 1.00 (Join-Path $OutDir 'StoreLogo.scale-200.png')
 
 # Apps list & taskbar targetsize + unplated variants (Windows 10/11 Start & taskbar)
-foreach ($sz in @(16, 24, 32, 48, 256)) {
-    New-Logo $sz 1.00 (Join-Path $OutDir "Square44x44Logo.targetsize-$sz.png")
-    New-Logo $sz 1.00 (Join-Path $OutDir "Square44x44Logo.altform-unplated_targetsize-$sz.png")
-    New-Logo $sz 1.00 (Join-Path $OutDir "Square44x44Logo.altform-lightunplated_targetsize-$sz.png")
-}
+$frames = Join-Path ([IO.Path]::GetTempPath()) "ezdesk-frames-$PID"
+New-Item -ItemType Directory -Force $frames | Out-Null
+try {
+    & (Join-Path (Split-Path $PSScriptRoot) '.github\scripts\make-app-icon.ps1') -Out "$frames\ezdesk.ico" -PreviewDir $frames | Out-Null
+    foreach ($sz in @(16, 20, 24, 32, 40, 48, 256)) {
+        foreach ($form in '', 'altform-unplated_', 'altform-lightunplated_') {
+            Copy-Item "$frames\ezdesk-$sz.png" (Join-Path $OutDir "Square44x44Logo.${form}targetsize-$sz.png")
+        }
+    }
+} finally { Remove-Item $frames -Recurse -Force }
 
 Get-ChildItem $OutDir -Filter *.png | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
