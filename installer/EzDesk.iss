@@ -68,13 +68,14 @@ const
   BM_CLICK = $00F5;
   WM_CLOSE = $0010;
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\EzDesk_is1';
+  ExplorerSettings = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';
 
 var
   ModePage: TWizardPage;
   NormalMode, AdminMode: TNewRadioButton;
   Startup, TrayIcon, AllApps: TNewCheckBox;
   Hint: TNewStaticText;
-  AdminFailed: Boolean;
+  AdminFailed, SignInNeeded: Boolean;
 
 { The elevated copy that the first copy starts for admin mode. }
 function IsSecondCopy: Boolean;
@@ -236,9 +237,12 @@ begin
   WizardForm.FinishedLabel.Width := Text.Width;
   WizardForm.FinishedLabel.Top := Text.Top + Text.Height + ScaleY(8);
   WizardForm.FinishedLabel.Caption :=
-    'Hold a window by its title bar, then bring it to the edge of the screen. The next desktop opens with it.' + #13#10#13#10 +
-    'The taskbar shows apps from all desktops after you sign in again.';
+    'Hold a window by its title bar, then bring it to the edge of the screen. The next desktop opens with it.';
+  if SignInNeeded or (ExpandConstant('{param:signin|0}') = '1') then
+    WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      'The taskbar shows apps from all desktops after you sign in again.';
   WizardForm.FinishedLabel.AdjustHeight;
+  WizardForm.NextButton.Left := WizardForm.CancelButton.Left;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -259,15 +263,19 @@ begin
 end;
 
 { These belong to the person at the screen, so the copy without admin rights writes them.
+  Explorer reads the taskbar setting at sign-in: only the Settings app can change it live.
   EzDesk reads ShowTrayIcon at its next start: Windows knows the icon only after EzDesk shows it. }
 procedure ApplyRecommendedSettings;
 var
   Folder: String;
+  Filter: Cardinal;
 begin
+  if not RegQueryDWordValue(HKCU, ExplorerSettings, 'VirtualDesktopTaskbarFilter', Filter) or (Filter <> 0) then
+    SignInNeeded := True;
   Folder := ExpandConstant('{userappdata}\EzDesk');
   ForceDirectories(Folder);
   SetIniInt('EzDesk', 'ShowTrayIcon', 1, Folder + '\settings.ini');
-  RegWriteDWordValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced', 'VirtualDesktopTaskbarFilter', 0);
+  RegWriteDWordValue(HKCU, ExplorerSettings, 'VirtualDesktopTaskbarFilter', 0);
 end;
 
 procedure RemoveNormalMode;
@@ -284,9 +292,10 @@ var
   Params: String;
   ExitCode: Integer;
 begin
-  Params := Format('/ALLUSERS /taskuser="%s\%s"', [GetEnv('USERDOMAIN'), GetUserNameString]);
-  if WizardSilent then Params := Params + ' /VERYSILENT /SUPPRESSMSGBOXES';
   ApplyRecommendedSettings;
+  Params := Format('/ALLUSERS /taskuser="%s\%s"', [GetEnv('USERDOMAIN'), GetUserNameString]);
+  if SignInNeeded then Params := Params + ' /signin=1';
+  if WizardSilent then Params := Params + ' /VERYSILENT /SUPPRESSMSGBOXES';
   WizardForm.Hide;
   if ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0) then begin
     RemoveNormalMode;
