@@ -2,6 +2,10 @@
 
 You use EzDesk with the mouse only.
 
+Windows has virtual desktops, but to move a window to another desktop, you must open Task View. Also, nothing shows which desktop is the current one. EzDesk puts both under the mouse.
+
+EzDesk does one task, and it stays small and fast. It uses Rust.
+
 ## Gestures
 
 | Action | Effect |
