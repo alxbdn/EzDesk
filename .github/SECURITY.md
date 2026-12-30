@@ -9,7 +9,7 @@ Security fixes go into the latest release. Please update to it before reporting 
 | Latest release (1.x) | Yes |
 | Older releases | No |
 
-**How updates reach you.** The Microsoft Store updates EzDesk automatically. For the zip or admin-mode installation, download the latest release from the [releases page](https://github.com/alxbdn/ezdesk/releases) and verify its SHA-256 digest against `EzDesk.zip.sha256`.
+**How updates reach you.** The Microsoft Store updates EzDesk automatically. For the installer version, download the latest release from the [releases page](https://github.com/alxbdn/ezdesk/releases) and verify its SHA-256 digest against `EzDesk-setup.exe.sha256`.
 
 ## Reporting a vulnerability
 
@@ -20,7 +20,7 @@ Report it privately through GitHub instead: **[Report a vulnerability](https://g
 Include what you can:
 
 - the EzDesk version, and your Windows version and build
-- the install mode: Microsoft Store, zip, or admin mode
+- the install mode: Microsoft Store, installer (normal), or installer (admin mode)
 - the steps to reproduce the problem and what an attacker could do with it.
 
 ## What happens next

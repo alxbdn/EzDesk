@@ -1,4 +1,4 @@
-# Builds the ready-to-run release zip: dist\EzDesk.zip
+# Builds the installer: dist\EzDesk-setup.exe (its files are also in dist\EzDesk)
 # Builds EzDesk.exe with cargo (or takes a prebuilt one), and downloads VirtualDesktopAccessor (pinned
 # versions, SHA256-checked) unless local copies are given.
 # Usage:  powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Version 1.4.0 [-Exe <path>] [-Dll <path>] [-Dll10 <path>]
@@ -16,6 +16,9 @@ $DllUrl       = 'https://github.com/Ciantic/VirtualDesktopAccessor/releases/down
 $DllSha256    = '8740C572A1C000E3B87FFEB1E4C397EAE9AF3BD4A2ABDC3BCFFACAB4493F8FF5'
 $Dll10Url     = 'https://github.com/Ciantic/VirtualDesktopAccessor/releases/download/2019-windows10/VirtualDesktopAccessor.dll'
 $Dll10Sha256  = '145431BC2090281838DE31824BC829DD35688B13488F4850F4BC5F25F5E599DA'
+$InnoVersion  = '6.7.4'
+$InnoUrl      = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
+$InnoSha256   = 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C'
 
 function Get-Verified($url, $sha, $dest) {
     Invoke-WebRequest -UseBasicParsing $url -OutFile $dest
@@ -47,45 +50,22 @@ if ($Dll10) {
 } else { Get-Verified $Dll10Url $Dll10Sha256 "$stage\VirtualDesktopAccessor-win10.dll" }   # Windows 10 build
 
 # --- App files -----------------------------------------------------------------------------------
-Copy-Item "$root\admin\*" "$stage\admin"
+Copy-Item "$root\admin\*.ps1" "$stage\admin"
 Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
 Copy-Item "$root\THIRD-PARTY-NOTICES.md" "$stage\THIRD-PARTY-NOTICES.txt"
 
-@"
-EzDesk $Version  (formerly Desktop Switcher)
-https://github.com/alxbdn/ezdesk
-
-START
-  1. Double-click EzDesk.exe. A numbered icon appears next to the clock.
-     If Windows says "Windows protected your PC": click "More info", then "Run anyway".
-  2. Right-click the icon > "Start with Windows" so it starts by itself.
-
-HOW IT WORKS (mouse only)
-  Hold a window         hold it by its title bar for a moment: a glowing bump rises on the
-                        left and right of the screen; bring the window into one and hold it
-                        there to slide to the previous / next desktop with it
-  Scroll on taskbar     previous / next desktop
-  Click the icon        Task View
-
-STOP / REMOVE
-  Right-click the icon > untick "Start with Windows" > Exit, then delete this folder.
-
-ADMIN MODE (optional, for power users)
-  Makes it work with admin windows too (Task Manager, installers...).
-  Double-click admin\Install admin mode.cmd. Remove it with admin\Uninstall admin mode.cmd.
-"@ | Set-Content "$stage\README.txt" -Encoding UTF8
-
-# --- Zip (the folder itself is the top-level entry, so extracting gives one tidy folder) ---------
-# Entries are written by hand with "/" separators: Windows PowerShell's ZipFile uses "\", which other tools mangle.
-Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-$zip = Join-Path $OutDir 'EzDesk.zip'
-$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
-try {
-    foreach ($f in Get-ChildItem $stage -Recurse -File) {
-        $name = 'EzDesk/' + $f.FullName.Substring($stage.Length + 1).Replace('\', '/')
-        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $f.FullName, $name, 'Optimal') | Out-Null
-    }
-} finally { $archive.Dispose() }
-$sha = (Get-FileHash $zip).Hash
-Set-Content (Join-Path $OutDir 'EzDesk.zip.sha256') -Encoding ASCII -Value "$sha  EzDesk.zip"
-Write-Host "Built $zip  ($([math]::Round((Get-Item $zip).Length / 1MB, 2)) MB)  SHA256 $sha"
+# --- Installer -----------------------------------------------------------------------------------
+$inno = Join-Path $env:TEMP "ezdesk-innosetup-$InnoVersion"
+$iscc = "$inno\ISCC.exe"
+if (-not (Test-Path $iscc)) {
+    Get-Verified $InnoUrl $InnoSha256 "$inno-setup.exe"
+    $p = Start-Process "$inno-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/PORTABLE=1', "/DIR=`"$inno`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $iscc)) { throw "Inno Setup did not unpack ($($p.ExitCode))" }
+}
+$numeric = [regex]::Match($Version, '^\d+(\.\d+){0,3}').Value
+& $iscc /Q "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/O$OutDir" "$root\installer\EzDesk.iss" | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
+$setup = Join-Path $OutDir 'EzDesk-setup.exe'
+$sha = (Get-FileHash $setup).Hash
+Set-Content "$setup.sha256" -Encoding ASCII -Value "$sha  EzDesk-setup.exe"
+Write-Host "Built $setup  ($([math]::Round((Get-Item $setup).Length / 1MB, 2)) MB)  SHA256 $sha"

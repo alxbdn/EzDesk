@@ -56,6 +56,7 @@ const T_WELCOME: usize = 5;
 const T_OFFER: usize = 6;
 const T_WARM: usize = 7;
 const T_COACH: usize = 10;
+const T_SHOW_TRAY: usize = 11;
 
 struct WinHost {
     hwnd: HWND,
@@ -117,6 +118,7 @@ impl Host for WinHost {
             Timer::Welcome => T_WELCOME,
             Timer::CheckTray => T_CHECK_TRAY,
             Timer::Warm => T_WARM,
+            Timer::ShowTrayIcon => T_SHOW_TRAY,
         };
         self.timer(id, ms);
     }
@@ -127,6 +129,7 @@ impl Host for WinHost {
             Timer::Welcome => T_WELCOME,
             Timer::CheckTray => T_CHECK_TRAY,
             Timer::Warm => T_WARM,
+            Timer::ShowTrayIcon => T_SHOW_TRAY,
         };
         self.stop(id);
     }
@@ -150,6 +153,9 @@ impl Host for WinHost {
     }
     fn tray_icon_status(&self) -> system::TrayIconStatus {
         system::tray_icon_status(self.hwnd, tray::ID, self.build)
+    }
+    fn show_tray_icon(&mut self, key: &str) {
+        system::show_tray_icon(key);
     }
     fn first_run(&mut self) -> bool {
         system::first_run()
@@ -261,6 +267,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 T_OFFER => a.ctrl.offer_taskbar_all_desktops(&mut a.host),
                 T_CHECK_TRAY => a.ctrl.check_tray_icon(&mut a.host),
                 T_WELCOME => a.ctrl.welcome(&mut a.host),
+                T_SHOW_TRAY => a.ctrl.show_tray_icon(&mut a.host),
                 T_WARM => {
                     a.host.stop(T_WARM);
                     a.hold.warm();

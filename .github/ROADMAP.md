@@ -14,4 +14,4 @@ These are the next plans for EzDesk, in approximate order. Plans change. The [is
 
 ## Distribution
 
-- Keep the Microsoft Store package, portable zip, and admin-mode installer in sync from one automated release pipeline.
+- Keep the Microsoft Store package and the installer in sync from one automated release pipeline.
