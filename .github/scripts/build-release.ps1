@@ -16,6 +16,9 @@ $DllUrl       = 'https://github.com/Ciantic/VirtualDesktopAccessor/releases/down
 $DllSha256    = '8740C572A1C000E3B87FFEB1E4C397EAE9AF3BD4A2ABDC3BCFFACAB4493F8FF5'
 $Dll10Url     = 'https://github.com/Ciantic/VirtualDesktopAccessor/releases/download/2019-windows10/VirtualDesktopAccessor.dll'
 $Dll10Sha256  = '145431BC2090281838DE31824BC829DD35688B13488F4850F4BC5F25F5E599DA'
+$InnoVersion  = '6.7.4'
+$InnoUrl      = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
+$InnoSha256   = 'A549929319F9120716677C685535CA4671E4B937B5FDC87E2585F32D8EB30E8C'
 
 function Get-Verified($url, $sha, $dest) {
     Invoke-WebRequest -UseBasicParsing $url -OutFile $dest
@@ -52,9 +55,12 @@ Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
 Copy-Item "$root\THIRD-PARTY-NOTICES.md" "$stage\THIRD-PARTY-NOTICES.txt"
 
 # --- Installer -----------------------------------------------------------------------------------
-$iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-if (-not (Test-Path $iscc) -or [version](Get-Item $iscc).VersionInfo.ProductVersion.Trim() -lt [version]'6.6') {
-    throw 'Inno Setup 6.6 or later not found. Install it (winget install JRSoftware.InnoSetup), or let GitHub Actions build the installer.'
+$inno = Join-Path $env:TEMP "ezdesk-innosetup-$InnoVersion"
+$iscc = "$inno\ISCC.exe"
+if (-not (Test-Path $iscc)) {
+    Get-Verified $InnoUrl $InnoSha256 "$inno-setup.exe"
+    $p = Start-Process "$inno-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/PORTABLE=1', "/DIR=`"$inno`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $iscc)) { throw "Inno Setup did not unpack ($($p.ExitCode))" }
 }
 $numeric = [regex]::Match($Version, '^\d+(\.\d+){0,3}').Value
 & $iscc /Q "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/O$OutDir" "$root\installer\EzDesk.iss" | Out-Host
