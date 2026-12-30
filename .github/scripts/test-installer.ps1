@@ -55,6 +55,11 @@ function Click([string]$name) {
     [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 300
 }
+# Start-Process -Wait also waits for the EzDesk that the installer starts.
+function Start-Silently([string]$exe) {
+    $s = Start-Process $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru
+    if (-not $s.WaitForExit(90000)) { throw "$exe did not finish in 90 s" }
+}
 function Test-InstallEnabled { (Get-Control 'Install').Current.IsEnabled }
 function Set-Theme([int]$light) {
     $k = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -98,7 +103,7 @@ try {
     Assert ([bool](Wait-For { Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.ExecutablePath -like '*EzDesk.exe' -and $_.IsPromoted -eq 1 } } 'the number near the clock')) 'Windows shows the number near the clock'
     Save-Screen 'desktop-normal'
 
-    Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+    Start-Silently $Setup
     Assert ([bool](Wait-For { Get-Process EzDesk -ErrorAction SilentlyContinue } 'EzDesk after an update')) 'an update restarts EzDesk'
     Assert (@(Get-Process EzDesk).Count -eq 1) 'an update leaves one EzDesk'
 
@@ -128,15 +133,15 @@ try {
     [void](Wait-For { Get-Process EzDesk -ErrorAction SilentlyContinue | Where-Object Path -eq "$adminDir\EzDesk.exe" } 'EzDesk in admin mode')
     Assert (@(Get-Process EzDesk).Count -eq 1) 'one EzDesk runs in admin mode'
 
-    Start-Process "$adminDir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+    Start-Silently "$adminDir\unins000.exe"
     [void](Wait-For { -not (Test-Path $adminDir) } 'the admin folder to go')
     Assert (-not (Get-ScheduledTask -TaskName EzDesk -ErrorAction SilentlyContinue)) 'uninstall removes the task'
     Assert (-not (Get-Process EzDesk -ErrorAction SilentlyContinue)) 'uninstall stops EzDesk'
 
-    Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+    Start-Silently $Setup
     Assert (Test-Path "$normalDir\EzDesk.exe") 'a silent installation works'
     [void](Wait-For { Get-Process EzDesk -ErrorAction SilentlyContinue } 'EzDesk after a silent installation')
-    Start-Process "$normalDir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+    Start-Silently "$normalDir\unins000.exe"
     [void](Wait-For { -not (Test-Path "$normalDir\EzDesk.exe") } 'the normal folder to go')
     Assert (-not (Get-ItemProperty $run).EzDesk) 'uninstall removes the startup entry'
     Assert (-not (Get-Process EzDesk -ErrorAction SilentlyContinue)) 'uninstall stops EzDesk in normal mode'
