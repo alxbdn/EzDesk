@@ -290,6 +290,7 @@ end;
 procedure InstallAdminMode;
 var
   Started: Boolean;
+  Verb: String;
   Params: String;
   ExitCode: Integer;
 begin
@@ -300,7 +301,9 @@ begin
   if ExpandConstant('{param:log|}') <> '' then
     Params := Params + Format(' /LOG="%s.admin.txt"', [ExpandConstant('{param:log}')]);
   WizardForm.Hide;
-  Started := ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
+  Verb := 'runas';
+  if IsAdmin then Verb := 'open';
+  Started := ShellExec(Verb, ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
   Log(Format('Admin copy started: %d, exit code: %d', [Ord(Started), ExitCode]));
   if Started and (ExitCode = 0) then begin
     RemoveNormalMode;
