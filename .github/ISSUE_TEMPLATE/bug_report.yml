@@ -28,8 +28,9 @@ body:
       label: How you installed it
       options:
         - Microsoft Store
-        - Zip (simple mode)
-        - Admin mode
+        - Installer (normal)
+        - Installer (admin mode)
+        - Zip (1.6 and earlier)
     validations:
       required: true
   - type: input
