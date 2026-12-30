@@ -105,7 +105,7 @@ try {
 
     Start-Silently $Setup
     Assert ([bool](Wait-For { Get-Process EzDesk -ErrorAction SilentlyContinue } 'EzDesk after an update')) 'an update restarts EzDesk'
-    Assert (@(Get-Process EzDesk).Count -eq 1) 'an update leaves one EzDesk'
+    Assert (Wait-For { @(Get-Process EzDesk -ErrorAction SilentlyContinue).Count -eq 1 } 'a single EzDesk (its short --probe copy is gone)') 'an update leaves one EzDesk'
 
     Set-Theme 0
     $p = Start-Process $Setup -PassThru
@@ -131,7 +131,7 @@ try {
     Assert (-not (Test-Path "HKCU:\$uninstall")) 'normal mode is no longer in the installed apps'
     Assert (-not (Get-ItemProperty $run).EzDesk) 'only the task starts EzDesk'
     [void](Wait-For { Get-Process EzDesk -ErrorAction SilentlyContinue | Where-Object Path -eq "$adminDir\EzDesk.exe" } 'EzDesk in admin mode')
-    Assert (@(Get-Process EzDesk).Count -eq 1) 'one EzDesk runs in admin mode'
+    Assert (Wait-For { @(Get-Process EzDesk -ErrorAction SilentlyContinue).Count -eq 1 } 'a single EzDesk (its short --probe copy is gone)') 'one EzDesk runs in admin mode'
 
     Start-Silently "$adminDir\unins000.exe"
     [void](Wait-For { -not (Test-Path $adminDir) } 'the admin folder to go')
