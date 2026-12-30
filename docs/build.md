@@ -13,7 +13,7 @@ The script does these steps:
 2. It downloads pinned versions of VirtualDesktopAccessor and checks their SHA256.
 3. It writes `dist\EzDesk.zip`.
 
-When you push a `v*` tag, GitHub Actions runs the same build and publishes the release.
+The **Bump & Release** workflow makes a `v*` tag. GitHub Actions then runs the same build and publishes the release. To test the build without a release, run the **Release** workflow on a branch.
 
 ## Code
 

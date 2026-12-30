@@ -20,6 +20,7 @@ Select **More info**, then **Run anyway**. `EzDesk.exe` has no code signature. G
 ### Other files
 
 - `EzDesk.msix` is the package for the Microsoft Store submission. It has no signature. Do not install it directly.
+- `EzDesk.intoto.jsonl` proves that GitHub Actions built the files from this repository.
 - `ezdesk-reports.zip` contains the software bill of materials and the security and stress reports.
 
 ### Admin mode
