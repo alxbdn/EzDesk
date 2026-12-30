@@ -274,7 +274,7 @@ fn fuzz_badge_and_pixels(rng: &mut Rng, iters: u64) -> SuiteReport {
             st.set((rng.range(120) as i32) - 5, now);
         }
         if let Some(f) = st.step(now) {
-            assert!((0.0..=1.0).contains(&f.bar_pulse));
+            assert_eq!(f.keep_ticking, f.roll.is_some());
             if let Some((_, _, k)) = f.roll {
                 assert!((0.0..=1.0).contains(&k));
             }
