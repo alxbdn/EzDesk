@@ -68,7 +68,7 @@ The modules:
 |------|---------|-------------------|-------|
 | **Installer, normal mode** | `.github/scripts/build-release.ps1` + `installer/EzDesk.iss` (Inno Setup, pinned and SHA-256-verified) → `dist/EzDesk-setup.exe` | `HKCU\...\Run` registry value | Installs in `%LOCALAPPDATA%\Programs\EzDesk` with no admin rights. The user must select the three recommended settings. The installer writes `ShowTrayIcon=1` in `settings.ini`. At its next start, EzDesk shows its icon near the clock |
 | **Microsoft Store (MSIX)** | `store/build-msix.ps1` → `dist/EzDesk.msix` | Declared MSIX startup task | `release.yml` builds it only on `v*` tags and attaches it to the GitHub Release. A manual dry run checks the layout with `-LayoutOnly`. The package has no signature: Partner Center signs it. It has no `admin/` folder |
-| **Installer, admin mode** | The same `EzDesk-setup.exe`, which runs `admin/install.ps1` → `C:\Program Files\EzDesk\` | Elevated logon scheduled task (`EzDesk`) | Works with elevated windows. The installer starts a second copy of itself with admin rights. The first copy writes the user settings and removes normal mode. `icacls` lets only Administrators write to the install folder |
+| **Installer, admin mode** | The same `EzDesk-setup.exe`, which runs `admin/install.ps1` → `C:\Program Files\EzDesk\` | Elevated logon scheduled task (`EzDesk`) | Works with elevated windows. The installer starts a second, silent copy of itself with admin rights. The first copy keeps its window open, writes the user settings and removes normal mode. `icacls` lets only Administrators write to the install folder |
 
 ## Tests & pipelines
 

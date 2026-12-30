@@ -41,6 +41,7 @@ function Get-Control([string]$name) {
 }
 function Save-Wizard([string]$name) {
     $w = Get-Wizard
+    [void][Win]::SetCursorPos(0, 0)
     [void][Win]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle); Start-Sleep -Milliseconds 700
     $r = $w.Current.BoundingRectangle
     $i = New-Object Drawing.Bitmap ([int]$r.Width), ([int]$r.Height)
