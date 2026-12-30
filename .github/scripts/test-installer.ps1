@@ -69,7 +69,7 @@ try {
     [void](Wait-For { Get-Control 'Install' } 'the dark first page')
     Save-Wizard 'dark-1-start'
     Click 'Cancel'
-    Wait-Process -Id $p.Id -Timeout 20
+    Assert ($p.WaitForExit(20000)) 'the installer closes'
 
     Set-Theme 1
     $p = Start-Process $Setup -PassThru
@@ -88,7 +88,7 @@ try {
     [void](Wait-For { Get-Control 'Finish' } 'the last page' 90)
     Save-Wizard 'light-3-done'
     Click 'Finish'
-    Wait-Process -Id $p.Id -Timeout 20
+    Assert ($p.WaitForExit(20000)) 'the installer closes'
 
     foreach ($f in 'EzDesk.exe', 'VirtualDesktopAccessor.dll', 'VirtualDesktopAccessor-win10.dll', 'LICENSE.txt') { Assert (Test-Path "$normalDir\$f") "normal mode has $f" }
     Assert ((Get-ItemProperty $run).EzDesk -eq "`"$normalDir\EzDesk.exe`" --startup") 'normal mode starts with Windows'
@@ -113,7 +113,7 @@ try {
     [void](Wait-For { Get-Control 'Finish' } 'the last page of admin mode' 120)
     Save-Wizard 'dark-3-done'
     Click 'Finish'
-    Wait-Process -Id $p.Id -Timeout 60
+    Assert ($p.WaitForExit(60000)) 'the installer closes'
 
     foreach ($f in 'EzDesk.exe', 'VirtualDesktopAccessor.dll', 'VirtualDesktopAccessor-win10.dll') { Assert (Test-Path "$adminDir\$f") "admin mode has $f" }
     $task = Get-ScheduledTask -TaskName EzDesk
