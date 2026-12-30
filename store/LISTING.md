@@ -82,10 +82,8 @@ Partner Center asks you to justify it. Paste:
 
 **What's new in this version**
 
-> • A new look with the EzDesign colors and a new logo. EzDesk follows the Windows light or dark theme.
-> • Red drops on the screen edges. They fill with white before you go to the next desktop.
-> • The tray number is larger and centered. It slides left or right when you change desktops.
-> • One hold at the screen edge makes one new desktop at most.
-> • EzDesk no longer shows desktop previews on the tray number. Click the number to open Task View.
+> • The tray icon is a red tile with a bold white number. It is easy to read on a dark and on a light taskbar.
+> • The same red tile shows the number of the next desktop at the screen edge.
+> • A new app icon: a white screen on a red tile.
 
 **Logo for the listing:** `brand/ezdesk-1080.png` (1:1 box art). Larger sizes come from `brand/ezdesk.svg`.
