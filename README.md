@@ -7,8 +7,9 @@
 **Move windows between Windows virtual desktops with the mouse only.**<br>
 EzDesk stays on your computer. No account, no network, no telemetry.
 
+<a href="https://www.buymeacoffee.com/alxbdn"><img src=".github/readme/coffee.svg" width="56" alt="Buy me a coffee"></a>&emsp;&emsp;
 <a href="https://apps.microsoft.com/detail/9MV9P36W441C"><img src=".github/readme/windows.svg" width="56" alt="Get EzDesk from the Microsoft Store"></a>&nbsp;&nbsp;
-<a href="https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.zip"><img src=".github/readme/zip.svg" width="56" alt="Download the EzDesk zip file"></a>
+<a href="https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.zip"><img src=".github/readme/zip.svg" width="56" alt="Download the EzDesk zip file, with admin mode"></a>
 
 <br>
 
@@ -72,7 +73,7 @@ To use EzDesk with Task Manager and installers, install [admin mode](docs/admin-
 
 To build EzDesk or send a change, read the [contributing guide](.github/CONTRIBUTING.md) and the [architecture](architecture.md). To report a problem, open an [issue](https://github.com/alxbdn/ezdesk/issues).
 
-EzDesk is free and open source. It has nothing to sell.
+EzDesk is free and open source. If it helps you, you can [buy me a coffee](https://www.buymeacoffee.com/alxbdn).
 
 ## Credits
 
