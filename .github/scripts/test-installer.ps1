@@ -108,7 +108,7 @@ try {
     Assert (Wait-For { @(Get-Process EzDesk -ErrorAction SilentlyContinue).Count -eq 1 } 'a single EzDesk (its short --probe copy is gone)') 'an update leaves one EzDesk'
 
     Set-Theme 0
-    $p = Start-Process $Setup -PassThru
+    $p = Start-Process $Setup -ArgumentList "/LOG=`"$Shots\setup.txt`"" -PassThru
     [void](Wait-For { Get-Control 'Install' } 'the first page again')
     Assert (Test-InstallEnabled) 'an update keeps the three settings'
     Click 'Admin mode'

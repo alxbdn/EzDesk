@@ -289,6 +289,7 @@ end;
 
 procedure InstallAdminMode;
 var
+  Started: Boolean;
   Params: String;
   ExitCode: Integer;
 begin
@@ -296,8 +297,12 @@ begin
   Params := Format('/ALLUSERS /taskuser="%s\%s"', [GetEnv('USERDOMAIN'), GetUserNameString]);
   if SignInNeeded then Params := Params + ' /signin=1';
   if WizardSilent then Params := Params + ' /VERYSILENT /SUPPRESSMSGBOXES';
+  if ExpandConstant('{param:log|}') <> '' then
+    Params := Params + Format(' /LOG="%s.admin.txt"', [ExpandConstant('{param:log}')]);
   WizardForm.Hide;
-  if ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0) then begin
+  Started := ShellExec('runas', ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
+  Log(Format('Admin copy started: %d, exit code: %d', [Ord(Started), ExitCode]));
+  if Started and (ExitCode = 0) then begin
     RemoveNormalMode;
     WizardForm.Close;
   end else
