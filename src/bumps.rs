@@ -13,12 +13,11 @@
 //! Drawn with Direct2D into two layered windows that clicks go through.
 
 use crate::layered::{DrawCtx, Layered};
-use crate::system;
-use crate::ui::{self, Theme, R};
+use crate::tile::NumberTile;
+use crate::ui::{self, R};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::DirectWrite::*;
 
 const QMAX: f32 = 1.4; // closeness plus the bounce's swell
 const REACH: f64 = 200.0; // from how far it starts to grow
@@ -27,6 +26,7 @@ const RAISE_MS: u64 = 100; // back on top this often: Snap's preview comes up ov
 // The window round each drop, in pixels at 100 %: the drop, the tile beside it, their light.
 const WIN_W: f64 = 64.0;
 const WIN_H: f64 = 520.0;
+const TILE: f32 = 26.0;
 const HAZE: f32 = 9.0; // how far the haze reaches past the drop
 const POINTS: f32 = 2.4; // how sharply the ends run out (higher: longer, thinner points)
 
@@ -134,8 +134,8 @@ pub struct Bumps {
     s: f64,
     w: usize,
     h: usize,
-    digits: Option<IDWriteTextFormat>,
-    digits_init: bool,
+    tiles: [Option<NumberTile>; 2],
+    warmed: bool,
 }
 
 fn spring(t: f64) -> f64 {
@@ -242,10 +242,15 @@ fn tile_in(q: f32) -> f32 {
     ease((q - 0.5) / 0.35)
 }
 
+/// An even count of pixels, so the number sits on whole pixels.
+fn tile_size(s: f32) -> f32 {
+    (TILE * s / 2.0).round() * 2.0
+}
+
 impl Bumps {
     pub fn new(scale: f64) -> Self {
         let (w, h) = ((WIN_W * scale).round() as usize, (WIN_H * scale).round() as usize);
-        Bumps { win: [Layered::new(w, h), Layered::new(w, h)], s: scale, w, h, digits: None, digits_init: false }
+        Bumps { win: [Layered::new(w, h), Layered::new(w, h)], s: scale, w, h, tiles: [None, None], warmed: false }
     }
 
     /// Sets up the drawing ahead of time, so the first frame is quick.
@@ -253,21 +258,16 @@ impl Bumps {
         for w in &mut self.win {
             w.warm();
         }
-        if !self.digits_init {
-            self.digits_init = true;
-            self.digits = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) }
-                .ok()
-                .and_then(|dw| ui::text_format(&dw, (13.0 * self.s) as f32, DWRITE_FONT_WEIGHT_SEMI_BOLD))
-                .inspect(|f| unsafe {
-                    let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                });
+        if !self.warmed {
+            self.warmed = true;
+            self.tiles = [NumberTile::new(), NumberTile::new()];
         }
     }
 
     /// One drop into its window. q: closeness 0 → 1; swell: the bounce; charge: the white, 0 → 1;
     /// label: the desktop that way (None: "+").
     fn draw(&mut self, i: usize, side: i32, q: f32, swell: f32, charge: f32, label: Option<i32>) {
-        if !self.digits_init {
+        if !self.warmed {
             self.warm();
         }
         let (s, w, h) = (self.s as f32, self.w as f32, self.h as f32);
@@ -275,8 +275,7 @@ impl Bumps {
         let qq = (q + 0.5 * swell).clamp(0.0, QMAX);
         let (half, thick) = drop_size(qq);
         let (half, thick) = (half * s, thick * s);
-        let digits = self.digits.clone();
-        let theme = Theme::for_light(system::light_apps_theme());
+        let tile = &mut self.tiles[i];
         self.win[i].draw(|g: &DrawCtx<'_>| unsafe {
             let rt = g.rt;
             let base = g.base;
@@ -302,29 +301,14 @@ impl Bumps {
                     }
                 }
             }
-            // The tile with the desktop you'd land on (EzDesign dark/light, crisp 1px border)
+            // The tile with the desktop you'd land on, the same as in the tray
             let k = tile_in(q);
-            if k > 0.0 {
-                let cs = 26.0 * s;
+            if let (true, Some(tile)) = (k > 0.0, tile.as_mut()) {
+                let cs = tile_size(s);
                 let cx = edge - sd * (thick + 14.0 * s + cs / 2.0 - (1.0 - k) * 10.0 * s);
                 let r = R { x: cx - cs / 2.0, y: yc - cs / 2.0, w: cs, h: cs };
-                let border_rgb = ui::blend(theme.input, ui::BRAND, charge.min(1.0));
-                if let (Ok(bg), Ok(bd), Ok(fg)) = (
-                    rt.CreateSolidColorBrush(&ui::color_a(theme.bg, k), None),
-                    rt.CreateSolidColorBrush(&ui::color_a(border_rgb, k), None),
-                    rt.CreateSolidColorBrush(&ui::color_a(theme.fg, k), None),
-                ) {
-                    rt.FillRoundedRectangle(&ui::rounded(&r, 7.0 * s), &bg);
-                    rt.DrawRoundedRectangle(&ui::rounded(&r, 7.0 * s), &bd, 1.2 * s, None);
-                    match (label, digits.as_ref()) {
-                        (Some(n), Some(f)) => ui::text(base, &n.to_string(), f, &R { y: r.y - 0.5 * s, ..r }, &fg),
-                        _ => {
-                            let a = 6.0 * s;
-                            rt.DrawLine(D2D_POINT_2F { x: cx - a, y: yc }, D2D_POINT_2F { x: cx + a, y: yc }, &fg, 2.0 * s, g.round);
-                            rt.DrawLine(D2D_POINT_2F { x: cx, y: yc - a }, D2D_POINT_2F { x: cx, y: yc + a }, &fg, 2.0 * s, g.round);
-                        }
-                    }
-                }
+                NumberTile::background(g, &r, k);
+                tile.number(g, &r, label.unwrap_or(0), 0.0, k);
             }
         });
     }
@@ -364,8 +348,40 @@ mod tests {
         let (half, thick) = drop_size(QMAX);
         assert!((2.0 * (half + HAZE)) as f64 <= WIN_H);
         // the drop + space + tile + its aura, from the edge
-        assert!((thick + 14.0 + 26.0 + 6.0) as f64 <= WIN_W);
+        assert!((thick + 14.0 + TILE + 6.0) as f64 <= WIN_W);
         assert!((thick + HAZE) as f64 <= WIN_W);
+    }
+
+    /// The tile beside the drop is the tray's tile: same shape, same proportions of the number.
+    #[test]
+    fn the_edge_tile_shows_the_same_number_as_the_tray() {
+        use crate::layered::Surface;
+        use crate::tile::tests::see;
+        for scale in [1.0f64, 1.5, 2.0] {
+            let size = tile_size(scale as f32) as usize;
+            let r = R { x: 0.0, y: 0.0, w: size as f32, h: size as f32 };
+            for label in [Some(3), Some(12), None] {
+                let mut tray = Surface::new(size, size);
+                let mut number = NumberTile::new().expect("DirectWrite is available");
+                assert!(tray.draw(|g| {
+                    NumberTile::background(g, &r, 1.0);
+                    number.number(g, &r, label.unwrap_or(0), 0.0, 1.0);
+                }));
+                let want = see(tray.pixels(), size, 0, 0, size);
+                for (i, side) in [(0, -1), (1, 1)] {
+                    let mut b = Bumps::new(scale);
+                    b.draw(i, side, 1.0, 0.0, 0.0, label);
+                    let s = scale as f32;
+                    let from_edge = drop_size(1.0).1 * s + 14.0 * s;
+                    let x = if side < 0 { from_edge } else { b.w as f32 - from_edge - size as f32 };
+                    let got = see(b.win[i].pixels(), b.w, x.round() as usize, b.h / 2 - size / 2, size);
+                    let at = format!("{scale}x {label:?} side {side}: tray {want:?}, edge {got:?}");
+                    assert_eq!((got.top, got.bottom), (want.top, want.bottom), "{at}");
+                    assert!((got.centre_x - want.centre_x).abs() <= 0.6, "{at}");
+                    assert!((got.white - want.white).abs() <= 0.01, "{at}");
+                }
+            }
+        }
     }
 
     #[test]

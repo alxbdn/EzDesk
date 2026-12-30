@@ -23,7 +23,7 @@ The code is in `src\`:
 - `hold.rs`: the session that holds and carries a window.
 - `desktops.rs`: the Windows virtual desktops behind one seam, with two adapters. The exe includes `native.rs`, for Windows 11 24H2 and later. `vda.rs` uses the DLL, for older Windows versions.
 - `ui.rs`, `layered.rs`, and `bumps.rs`: the EzDesign theme and the side drops.
-- `tray.rs`, `badge.rs`, and `menu.rs`: the desktop number and its menu.
+- `tray.rs`, `badge.rs`, `tile.rs`, and `menu.rs`: the desktop number and its menu.
 - `coach.rs`: the Settings guides.
 - `hooks.rs`: the mouse.
 - `system.rs`: the settings, the startup, and the taskbar.

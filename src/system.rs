@@ -120,11 +120,6 @@ pub fn light_apps_theme() -> bool {
     reg_dword(HKEY_CURRENT_USER, PERSONALIZE, "AppsUseLightTheme").unwrap_or(0) == 1
 }
 
-/// True when the Windows taskbar/shell uses Light mode (`SystemUsesLightTheme == 1`); defaults to Dark.
-pub fn light_system_theme() -> bool {
-    reg_dword(HKEY_CURRENT_USER, PERSONALIZE, "SystemUsesLightTheme").unwrap_or(0) == 1
-}
-
 // ---- How it runs ----
 
 /// Running from an MSIX package (the Store app).

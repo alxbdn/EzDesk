@@ -1,4 +1,4 @@
-//! EzDesign visual tokens and Direct2D helpers shared across the badge, tray menu, edge bar,
+//! EzDesign visual tokens and Direct2D helpers shared across the number tile, tray menu, edge bar,
 //! and Settings coach: neutral zinc greys in both Light and Dark themes plus the rare `#E53935`
 //! brand red reserved for the active desktop/switch accent.
 
@@ -91,17 +91,6 @@ pub fn color(rgb: u32) -> D2D1_COLOR_F {
 
 pub fn color_a(rgb: u32, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: ((rgb >> 16) & 0xFF) as f32 / 255.0, g: ((rgb >> 8) & 0xFF) as f32 / 255.0, b: (rgb & 0xFF) as f32 / 255.0, a }
-}
-
-/// Linearly blends two 0xRRGGBB colours at `t` in `0.0..=1.0`.
-pub fn blend(a: u32, b: u32, t: f32) -> u32 {
-    let t = t.clamp(0.0, 1.0);
-    let mix = |sh: u32| {
-        let ca = ((a >> sh) & 0xFF) as f32;
-        let cb = ((b >> sh) & 0xFF) as f32;
-        ((ca + (cb - ca) * t).round().clamp(0.0, 255.0) as u32) << sh
-    };
-    mix(16) | mix(8) | mix(0)
 }
 
 pub fn rounded(r: &R, radius: f32) -> D2D1_ROUNDED_RECT {
@@ -205,12 +194,9 @@ mod tests {
     }
 
     #[test]
-    fn colours_rects_and_blend() {
+    fn colours_and_rects() {
         let c = color(BRAND);
         assert!((c.r - 0xE5 as f32 / 255.0).abs() < 1e-6);
-        assert_eq!(blend(0x000000, 0xFFFFFF, 0.0), 0x000000);
-        assert_eq!(blend(0x000000, 0xFFFFFF, 1.0), 0xFFFFFF);
-        assert_eq!(blend(0x000000, 0xFFFFFF, 0.5), 0x808080);
         let r = R { x: 10.0, y: 10.0, w: 20.0, h: 10.0 };
         assert!(r.contains(10.0, 19.9) && !r.contains(30.0, 15.0));
         assert_eq!(r.grow(2.0), R { x: 8.0, y: 8.0, w: 24.0, h: 14.0 });

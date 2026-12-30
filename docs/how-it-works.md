@@ -7,7 +7,7 @@ You use EzDesk with the mouse only.
 | Action | Effect |
 |---|---|
 | Hold a window by its title bar for a moment (moving it or not) | A red drop shows on the left and right edges of the screen, half-way down. Each drop touches the edge and ends in long thin points |
-| Bring the window to an edge | That drop grows longer and thicker. A tile next to it shows the number of the desktop on that side |
+| Bring the window to an edge | That drop grows longer and thicker. A red tile next to it shows the number of the desktop on that side |
 | Hold it against the edge | The drop fills with white from its middle. Then you go to the previous or next desktop with the window, one desktop every 0.75 s. After the last desktop, the tile shows a **+** and EzDesk makes one new desktop. One hold makes one new desktop at most |
 | Let go | The window stays on the current desktop. The drops disappear |
 | Scroll on the taskbar | Previous or next desktop |
@@ -16,6 +16,12 @@ You use EzDesk with the mouse only.
 | Right-click the tray icon | The tray menu opens |
 
 Windows Snap keeps working. Let go against the edge before the drop fills (0.75 s), and Windows snaps the window to half the screen as usual.
+
+## Desktop number
+
+The tray icon is a red tile with the number of the current desktop in white. It is the same on a dark and a light taskbar. After desktop 99, it shows a **+**.
+
+![The desktop number on a dark and a light taskbar](icons.png)
 
 ## Tray menu
 

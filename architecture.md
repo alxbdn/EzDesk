@@ -12,7 +12,7 @@ flowchart LR
   session -. "WinOps / BumpSurface" .-> bumps["bumps.rs<br/>D2D edge drops"]
   main --> menu["menu.rs<br/>self-contained D2D popup"]
   main --> coach["coach.rs<br/>CoachCore + SettingsUi seam"]
-  main --> tray["tray.rs · badge.rs<br/>Shell_NotifyIconW + D2D badge"]
+  main --> tray["tray.rs · badge.rs · tile.rs<br/>Shell_NotifyIconW + D2D badge"]
   ctrl --> desk["desktops.rs<br/>bootstrap · --probe · slides"]
   desk -. "Adapter seam" .-> native["native.rs<br/>vendor/winvd (Win11 24H2+)"]
   desk -. "Adapter seam" .-> vda["vda.rs<br/>VirtualDesktopAccessor*.dll"]
@@ -48,7 +48,8 @@ The modules:
   - the green `--success-text` status checks and the `--destructive` Exit item
   - the `WM_MENU_SELECT` notification to the owner window
 - `coach.rs`: `CoachCore<U: SettingsUi>` drives Windows 11 Settings discovery, expander walking, focus-loss hiding, and completion fade behind the `SettingsUi` seam (`WinSettingsUi` draws a crisp 2 px `#E53935` frame and `#16A34A` confirmation badge on `Layered`).
-- `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`, following the Windows taskbar Light/Dark theme with an `#E53935` brand underline).
+- `tray.rs`, `badge.rs`: notification-area icon (`Shell_NotifyIconW`, version 4, standard `NIF_SHOWTIP` tooltip) and Direct2D numeric badge (`Badge` over pure `BadgeState` + `layered::Surface`).
+- `tile.rs`: `NumberTile` draws the desktop number as a bold white glyph outline on a solid `#E53935` squircle, on whole pixels. `badge.rs` and `bumps.rs` both use it, so the number has the same shape and proportions in the tray and beside the edge drops. It does not follow the Light/Dark theme.
 - `hooks.rs`: dedicated `WH_MOUSE_LL` thread (taskbar wheel outside `TrayNotifyWnd` + non-blocking primary button press) plus `SetWinEventHook` for `EVENT_SYSTEM_MOVESIZESTART`/`END`. Never installs a keyboard hook.
 - `layered.rs`, `ui.rs`, `system.rs`, `win.rs`: offscreen Direct2D premultiplied `Surface` and encapsulated `Layered` window (`draw`, `resize`, `present`, `hide`, `Drop`), EzDesign Light/Dark `Theme` tokens + shared Direct2D helpers, INI settings, Windows theme queries, single-pass `tray_icon_status`, startup/MSIX/admin helpers, and Win32 utilities.
 - `.cargo/config.toml`: links the C runtime statically (`+crt-static`), so `EzDesk.exe` starts on a fresh Windows without `VCRUNTIME140.dll`. A compile-time assertion in `src/win.rs` refuses any build without it.
@@ -73,8 +74,8 @@ The modules:
 
 | Layer | Where | Run with |
 |-------|-------|----------|
-| Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`, `fuzz_stress`) | `#[cfg(test)]` modules next to the code | `cargo test` |
-| Real-render & resource tests | `badge`: at 16–32 px, the rendered number is centred, ≥ 50 % tall, and close to the bar. 100 desktop switches leak no GDI or USER objects. `hooks`: the wheel check stays under 1 ms at p99, so Windows keeps the low-level hook. `tray`: `brand/ezdesk.ico` has 16–256 px | `cargo test` |
+| Rust unit tests (`controller`, `hold`, `desktops`, `bumps`, `badge`, `tile`, `menu`, `coach`, `tray`, `ui`, `system`, `hooks`, `fuzz_stress`) | `#[cfg(test)]` modules next to the code | `cargo test` |
+| Real-render & resource tests | `badge`: at 16–32 px, the rendered number is white, centred, and ≥ 50 % tall on a red squircle. 100 desktop switches leak no GDI or USER objects. `bumps`: the tile beside the drop shows the same number as the tray. `hooks`: the wheel check stays under 1 ms at p99, so Windows keeps the low-level hook. `tray`: `brand/ezdesk.ico` has 16–256 px | `cargo test` |
 | Idle smoke | `.github/scripts/smoke.ps1`, CI job `smoke` | Runs `EzDesk.exe` 45 s untouched: < 1 % CPU, < 60 MB, no handle/GDI/USER growth. Refuses to run next to a running EzDesk |
 | Admin mode | CI job `admin-mode` | Runs `admin/install.ps1` on a clean runner, again over that install, then `admin/uninstall.ps1`. It checks the files, the `EzDesk` task with admin rights, and the cleanup |
 | End-to-end | `.github/e2e/scenario.ps1`: CI job `e2e` on the runner, or `start.ps1` in Windows Sandbox (no network) | Mouse only. Hold a window 2.6 s at the right edge: EzDesk makes exactly one new desktop. Turn the wheel on the taskbar: EzDesk goes back and forth. The public `IVirtualDesktopManager` API checks each step. It runs on every PR (CI job `e2e`) and locally in Sandbox |
