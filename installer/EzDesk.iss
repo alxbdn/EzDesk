@@ -36,6 +36,7 @@ WizardImageFileDynamicDark=done-dark.png
 SetupIconFile=..\brand\ezdesk.ico
 UninstallDisplayIcon={app}\EzDesk.exe
 UninstallDisplayName=EzDesk
+Uninstallable=not NeedsElevatedCopy
 OutputBaseFilename=EzDesk-setup
 Compression=lzma2
 SolidCompression=yes
@@ -45,19 +46,19 @@ SetupAppTitle=EzDesk Setup
 SetupWindowTitle=EzDesk Setup
 
 [Files]
-Source: "{#Stage}\EzDesk.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsAdminInstallMode
-Source: "{#Stage}\*.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsAdminInstallMode
-Source: "{#Stage}\*.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Stage}\EzDesk.exe"; DestDir: "{app}"; Flags: ignoreversion; Check: IsNormalMode
+Source: "{#Stage}\*.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsNormalMode
+Source: "{#Stage}\*.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: not NeedsElevatedCopy
 Source: "{#Stage}\EzDesk.exe"; DestDir: "{tmp}\EzDesk"; Flags: ignoreversion; Check: IsAdminInstallMode
 Source: "{#Stage}\*.dll"; DestDir: "{tmp}\EzDesk"; Flags: ignoreversion; Check: IsAdminInstallMode
 Source: "{#Stage}\admin\install.ps1"; DestDir: "{tmp}\EzDesk\admin"; Flags: ignoreversion; Check: IsAdminInstallMode
 Source: "{#Stage}\admin\uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion; Check: IsAdminInstallMode
 
 [Icons]
-Name: "{userprograms}\EzDesk"; Filename: "{app}\EzDesk.exe"; Check: not IsAdminInstallMode
+Name: "{userprograms}\EzDesk"; Filename: "{app}\EzDesk.exe"; Check: IsNormalMode
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "EzDesk"; ValueData: """{app}\EzDesk.exe"" --startup"; Flags: uninsdeletevalue; Check: not IsAdminInstallMode
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "EzDesk"; ValueData: """{app}\EzDesk.exe"" --startup"; Flags: uninsdeletevalue; Check: IsNormalMode
 
 [UninstallDelete]
 Type: files; Name: "{app}\EzDesk.exe"; Check: IsAdminInstallMode
@@ -65,7 +66,6 @@ Type: files; Name: "{app}\*.dll"; Check: IsAdminInstallMode
 
 [Code]
 const
-  BM_CLICK = $00F5;
   WM_CLOSE = $0010;
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\EzDesk_is1';
   ExplorerSettings = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced';
@@ -77,10 +77,15 @@ var
   Hint: TNewStaticText;
   AdminFailed, SignInNeeded: Boolean;
 
-{ The elevated copy that the first copy starts for admin mode. }
-function IsSecondCopy: Boolean;
+{ This copy has no admin rights: it starts a silent copy that has them, and installs nothing itself. }
+function NeedsElevatedCopy: Boolean;
 begin
-  Result := IsAdminInstallMode and (ExpandConstant('{param:taskuser|}') <> '');
+  Result := AdminMode.Checked and not IsAdminInstallMode;
+end;
+
+function IsNormalMode: Boolean;
+begin
+  Result := not AdminMode.Checked and not IsAdminInstallMode;
 end;
 
 function AdminModeInstalled: Boolean;
@@ -103,7 +108,7 @@ begin
   Ready := Startup.Checked and TrayIcon.Checked and AllApps.Checked;
   if WizardForm.CurPageID = ModePage.ID then begin
     WizardForm.NextButton.Enabled := Ready;
-    WizardForm.NextButton.ElevationRequired := AdminMode.Checked and not IsAdminInstallMode;
+    WizardForm.NextButton.ElevationRequired := NeedsElevatedCopy;
     Hint.Visible := not Ready;
   end;
 end;
@@ -205,7 +210,7 @@ begin
   Hint.Anchors := [akLeft, akBottom];
   Hint.Visible := False;
 
-  Installed := RegKeyExists(HKCU, UninstallKey) or AdminModeInstalled or WizardSilent or IsSecondCopy;
+  Installed := RegKeyExists(HKCU, UninstallKey) or AdminModeInstalled or WizardSilent;
   Startup.Checked := Installed;
   TrayIcon.Checked := Installed;
   AllApps.Checked := Installed;
@@ -238,7 +243,7 @@ begin
   WizardForm.FinishedLabel.Top := Text.Top + Text.Height + ScaleY(8);
   WizardForm.FinishedLabel.Caption :=
     'Hold a window by its title bar, then bring it to the edge of the screen. The next desktop opens with it.';
-  if SignInNeeded or (ExpandConstant('{param:signin|0}') = '1') then
+  if SignInNeeded then
     WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
       'The taskbar shows apps from all desktops after you sign in again.';
   WizardForm.FinishedLabel.AdjustHeight;
@@ -253,8 +258,6 @@ begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
     WizardForm.BackButton.Visible := False;
     UpdateButtons(nil);
-    if IsSecondCopy then
-      PostMessage(WizardForm.NextButton.Handle, BM_CLICK, 0, 0);
   end else if CurPageID = wpInstalling then begin
     WizardForm.PageNameLabel.Caption := 'Installing EzDesk';
     WizardForm.PageDescriptionLabel.Caption := 'This takes a few seconds.';
@@ -262,19 +265,22 @@ begin
     ShowDonePicture;
 end;
 
-{ These belong to the person at the screen, so the copy without admin rights writes them.
-  Explorer reads the taskbar setting at sign-in: only the Settings app can change it live.
-  EzDesk reads ShowTrayIcon at its next start: Windows knows the icon only after EzDesk shows it. }
-procedure ApplyRecommendedSettings;
+{ EzDesk reads ShowTrayIcon at its next start: Windows knows the icon only after EzDesk shows it. }
+procedure ShowNumberNearClock;
 var
   Folder: String;
-  Filter: Cardinal;
 begin
-  if not RegQueryDWordValue(HKCU, ExplorerSettings, 'VirtualDesktopTaskbarFilter', Filter) or (Filter <> 0) then
-    SignInNeeded := True;
   Folder := ExpandConstant('{userappdata}\EzDesk');
   ForceDirectories(Folder);
   SetIniInt('EzDesk', 'ShowTrayIcon', 1, Folder + '\settings.ini');
+end;
+
+{ Explorer reads this setting at sign-in: only the Settings app can change it live. }
+procedure ShowAppsFromAllDesktops;
+var
+  Filter: Cardinal;
+begin
+  SignInNeeded := not RegQueryDWordValue(HKCU, ExplorerSettings, 'VirtualDesktopTaskbarFilter', Filter) or (Filter <> 0);
   RegWriteDWordValue(HKCU, ExplorerSettings, 'VirtualDesktopTaskbarFilter', 0);
 end;
 
@@ -287,43 +293,33 @@ begin
     Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
 end;
 
+{ Inno Setup lets a script start Setup again only after the installation starts. }
 procedure InstallAdminMode;
 var
   Started: Boolean;
-  Verb: String;
-  Params: String;
+  Verb, Params, Problem: String;
   ExitCode: Integer;
 begin
-  ApplyRecommendedSettings;
-  Params := Format('/ALLUSERS /taskuser="%s\%s"', [GetEnv('USERDOMAIN'), GetUserNameString]);
-  if SignInNeeded then Params := Params + ' /signin=1';
-  if WizardSilent then Params := Params + ' /VERYSILENT /SUPPRESSMSGBOXES';
+  Params := Format('/ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /taskuser="%s\%s"', [GetEnv('USERDOMAIN'), GetUserNameString]);
   if ExpandConstant('{param:log|}') <> '' then
     Params := Params + Format(' /LOG="%s.admin.txt"', [ExpandConstant('{param:log}')]);
-  WizardForm.Hide;
+  ShowNumberNearClock;
+  WizardForm.CancelButton.Enabled := False;
   Verb := 'runas';
   if IsAdmin then Verb := 'open';
-  Started := ShellExec(Verb, ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
-  Log(Format('Admin copy started: %d, exit code: %d', [Ord(Started), ExitCode]));
-  if Started and (ExitCode = 0) then begin
-    RemoveNormalMode;
-    WizardForm.Close;
-  end else
-    WizardForm.Show;
+  repeat
+    Started := ShellExec(Verb, ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode);
+    Log(Format('Admin copy started: %d, exit code: %d', [Ord(Started), ExitCode]));
+    if Started and (ExitCode = 0) then Exit;
+    Problem := 'Admin mode did not install.';
+    if not Started then Problem := 'Admin mode needs your permission.';
+  until SuppressibleMsgBox(Problem + ' Try again?', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;
+  Abort;
 end;
 
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
   if CurPageID = ModePage.ID then Confirm := False;
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-begin
-  Result := True;
-  if (CurPageID = ModePage.ID) and AdminMode.Checked and not IsAdminInstallMode then begin
-    InstallAdminMode;
-    Result := False;
-  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -332,7 +328,7 @@ var
   I: Integer;
 begin
   Result := '';
-  if IsAdminInstallMode then Exit;
+  if not IsNormalMode then Exit;
   Running := FindWindowByClassName('EzDeskMain');
   if Running = 0 then Exit;
   PostMessage(Running, WM_CLOSE, 0, 0);
@@ -352,9 +348,17 @@ var
   Output: AnsiString;
   LogFile: String;
 begin
+  if (CurStep = ssInstall) and NeedsElevatedCopy then InstallAdminMode;
   if CurStep <> ssPostInstall then Exit;
-  if not IsAdminInstallMode then begin
-    ApplyRecommendedSettings;
+  if NeedsElevatedCopy then begin
+    RemoveNormalMode;
+    RemoveDir(ExpandConstant('{app}'));
+    ShowAppsFromAllDesktops;
+    Exit;
+  end;
+  if IsNormalMode then begin
+    ShowNumberNearClock;
+    ShowAppsFromAllDesktops;
     Exec(ExpandConstant('{app}\EzDesk.exe'), '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ExitCode);
     Exit;
   end;
