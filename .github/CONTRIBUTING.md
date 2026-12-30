@@ -8,7 +8,7 @@ Open an [issue](https://github.com/alxbdn/ezdesk/issues). For a bug, include thi
 
 - your EzDesk version
 - your Windows version and build number (`winver`)
-- how you installed EzDesk: Microsoft Store, zip, or admin mode
+- how you installed EzDesk: Microsoft Store, installer (normal), or installer (admin mode)
 - what you did, what you expected, and what happened
 
 For a **security problem**, do not open an issue: follow [SECURITY.md](SECURITY.md).

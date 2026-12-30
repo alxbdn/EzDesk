@@ -140,7 +140,7 @@ jobs:
 
       - name: Click through the installer like a user
         shell: powershell
-        run: .\.github\scripts\test-installer.ps1 -Setup dist\EzDesk-setup.exe -Shots dist\installer-shots
+        run: .\.github\scripts\test-installer.ps1 -Setup dist\EzDesk.exe -Shots dist\installer-shots
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

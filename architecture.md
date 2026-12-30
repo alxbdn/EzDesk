@@ -66,9 +66,9 @@ The modules:
 
 | Mode | Builder | Startup mechanism | Notes |
 |------|---------|-------------------|-------|
-| **Installer, normal mode** | `.github/scripts/build-release.ps1` + `installer/EzDesk.iss` (Inno Setup, pinned and SHA-256-verified) → `dist/EzDesk-setup.exe` | `HKCU\...\Run` registry value | Installs in `%LOCALAPPDATA%\Programs\EzDesk` with no admin rights. The user must select the three recommended settings. The installer writes `ShowTrayIcon=1` in `settings.ini`. At its next start, EzDesk shows its icon near the clock |
+| **Installer, normal mode** | `.github/scripts/build-release.ps1` + `installer/EzDesk.iss` (Inno Setup, pinned and SHA-256-verified) → `dist/EzDesk.exe` | `HKCU\...\Run` registry value | Installs in `%LOCALAPPDATA%\Programs\EzDesk` with no admin rights. The user must select the three recommended settings. The installer writes `ShowTrayIcon=1` in `settings.ini`. At its next start, EzDesk shows its icon near the clock |
 | **Microsoft Store (MSIX)** | `store/build-msix.ps1` → `dist/EzDesk.msix` | Declared MSIX startup task | `release.yml` builds it only on `v*` tags and attaches it to the GitHub Release. A manual dry run checks the layout with `-LayoutOnly`. The package has no signature: Partner Center signs it. It has no `admin/` folder |
-| **Installer, admin mode** | The same `EzDesk-setup.exe`, which runs `admin/install.ps1` → `C:\Program Files\EzDesk\` | Elevated logon scheduled task (`EzDesk`) | Works with elevated windows. The installer starts a second, silent copy of itself with admin rights. The first copy keeps its window open, writes the user settings and removes normal mode. `icacls` lets only Administrators write to the install folder |
+| **Installer, admin mode** | The same `EzDesk.exe`, which runs `admin/install.ps1` → `C:\Program Files\EzDesk\` | Elevated logon scheduled task (`EzDesk`) | Works with elevated windows. The installer starts a second, silent copy of itself with admin rights. The first copy keeps its window open, writes the user settings and removes normal mode. `icacls` lets only Administrators write to the install folder |
 
 ## Tests & pipelines
 
@@ -78,7 +78,7 @@ The modules:
 | Real-render & resource tests | `badge`: at 16–32 px, the rendered number is white, centred, and ≥ 50 % tall on a red squircle. 100 desktop switches leak no GDI or USER objects. `bumps`: the tile beside the drop shows the same number as the tray. `hooks`: the wheel check stays under 1 ms at p99, so Windows keeps the low-level hook. `tray`: `brand/ezdesk.ico` has 16–256 px | `cargo test` |
 | Idle smoke | `.github/scripts/smoke.ps1`, CI job `smoke` | Runs `EzDesk.exe` 45 s untouched: < 1 % CPU, < 60 MB, no handle/GDI/USER growth. Refuses to run next to a running EzDesk |
 | Admin mode | CI job `admin-mode` | Runs `admin/install.ps1` on a clean runner, again over that install, then `admin/uninstall.ps1`. It checks the files, the `EzDesk` task with admin rights, and the cleanup |
-| Installer | `.github/scripts/test-installer.ps1`, CI job `installer` | Clicks through `EzDesk-setup.exe` on a runner: normal mode, an update, admin mode over it, then uninstall. It saves pictures of each page in light and dark (artifact `installer-shots`) |
+| Installer | `.github/scripts/test-installer.ps1`, CI job `installer` | Clicks through `EzDesk.exe` on a runner: normal mode, an update, admin mode over it, then uninstall. It saves pictures of each page in light and dark (artifact `installer-shots`) |
 | End-to-end | `.github/e2e/scenario.ps1`: CI job `e2e` on the runner, or `start.ps1` in Windows Sandbox (no network) | Mouse only. Hold a window 2.6 s at the right edge: EzDesk makes exactly one new desktop. Turn the wheel on the taskbar: EzDesk goes back and forth. The public `IVirtualDesktopManager` API checks each step. It runs on every PR (CI job `e2e`) and locally in Sandbox |
 | App icon | `.github/scripts/make-app-icon.ps1` → `brand/ezdesk.ico`, `brand/ezdesk-128.png`, `brand/ezdesk-1080.png` | Drawn from vectors at 16–256 px. Sizes 16–32 px align to the pixel grid |
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |

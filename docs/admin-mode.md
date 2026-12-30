@@ -10,7 +10,7 @@ Admin mode fixes that. It does these steps:
 
 ## Install
 
-- **From the zip:** double-click `admin\Install admin mode.cmd`. Windows shows one UAC prompt.
+- **From the installer:** open `EzDesk.exe`, select **Admin mode**, select the recommended settings, and select **Install**. Windows shows one UAC prompt.
 - **From a clone of this repository:** run `cargo build --release`, then `powershell -ExecutionPolicy Bypass -File .\admin\install.ps1`. The script downloads the DLLs and checks their SHA256.
 
 Admin mode also clears **Start with Windows** of the simple installation, so only one copy runs. It replaces these older installations:
@@ -20,11 +20,11 @@ Admin mode also clears **Start with Windows** of the simple installation, so onl
 
 ## Update
 
-Admin mode does not update automatically. For each new release, download the zip and double-click `admin\Install admin mode.cmd` again. The script updates the installation in place.
+Admin mode does not update automatically. For each new release, download `EzDesk.exe` and open it again. The installer keeps your choices and updates the installation in place.
 
 ## Remove
 
-Double-click `admin\Uninstall admin mode.cmd`.
+Go to **Settings › Apps › Installed apps**, select **EzDesk**, then select **Uninstall**. For an older zip installation, double-click `admin\Uninstall admin mode.cmd`.
 
 ## Why only administrators can write to the folder
 

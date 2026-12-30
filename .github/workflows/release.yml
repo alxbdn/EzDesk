@@ -60,11 +60,11 @@ jobs:
       - name: Check the installer
         shell: powershell
         run: |
-          foreach ($f in 'dist\EzDesk-setup.exe', 'dist\EzDesk\EzDesk.exe') {
+          foreach ($f in 'dist\EzDesk.exe', 'dist\EzDesk\EzDesk.exe') {
             $vi = (Get-Item $f).VersionInfo
             if ($vi.ProductName.Trim() -ne 'EzDesk') { throw "$f has no version info: '$($vi.ProductName)'" }
           }
-          .\.github\scripts\test-installer.ps1 -Setup dist\EzDesk-setup.exe -Shots dist\installer-shots
+          .\.github\scripts\test-installer.ps1 -Setup dist\EzDesk.exe -Shots dist\installer-shots
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -89,7 +89,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            dist/EzDesk-setup.exe
+            dist/EzDesk.exe
             dist/EzDesk.msix
 
       - name: Stage provenance
@@ -101,8 +101,8 @@ jobs:
         with:
           name: release-packages
           path: |
-            dist/EzDesk-setup.exe
-            dist/EzDesk-setup.exe.sha256
+            dist/EzDesk.exe
+            dist/EzDesk.exe.sha256
             dist/EzDesk.msix
             dist/EzDesk.intoto.jsonl
           if-no-files-found: error
@@ -128,7 +128,7 @@ jobs:
         run: |
           { cat "docs/release-notes/$TAG.md"; echo; cat .github/release-notes.md; } > release-body.md
           gh release create "$TAG" --draft --verify-tag --title "EzDesk $TAG" --notes-file release-body.md \
-            packages/EzDesk-setup.exe packages/EzDesk-setup.exe.sha256 packages/EzDesk.msix packages/EzDesk.intoto.jsonl
+            packages/EzDesk.exe packages/EzDesk.exe.sha256 packages/EzDesk.msix packages/EzDesk.intoto.jsonl
 
   reports:
     if: github.ref_type == 'tag'
@@ -155,7 +155,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release view "$TAG" --json assets --jq '.assets[].name' | tee assets.txt
-          for f in EzDesk-setup.exe EzDesk-setup.exe.sha256 EzDesk.msix EzDesk.intoto.jsonl ezdesk-reports.zip; do
+          for f in EzDesk.exe EzDesk.exe.sha256 EzDesk.msix EzDesk.intoto.jsonl ezdesk-reports.zip; do
             grep -qxF "$f" assets.txt || { echo "::error::$f is missing from the draft release"; exit 1; }
           done
           gh release edit "$TAG" --draft=false

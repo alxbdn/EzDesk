@@ -1,4 +1,4 @@
-# Builds the installer: dist\EzDesk-setup.exe (its files are also in dist\EzDesk)
+# Builds the installer: dist\EzDesk.exe (its files are also in dist\EzDesk)
 # Builds EzDesk.exe with cargo (or takes a prebuilt one), and downloads VirtualDesktopAccessor (pinned
 # versions, SHA256-checked) unless local copies are given.
 # Usage:  powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Version 1.4.0 [-Exe <path>] [-Dll <path>] [-Dll10 <path>]
@@ -65,7 +65,7 @@ if (-not (Test-Path $iscc)) {
 $numeric = [regex]::Match($Version, '^\d+(\.\d+){0,3}').Value
 & $iscc /Q "/DAppVersion=$Version" "/DNumericVersion=$numeric" "/O$OutDir" "$root\installer\EzDesk.iss" | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
-$setup = Join-Path $OutDir 'EzDesk-setup.exe'
+$setup = Join-Path $OutDir 'EzDesk.exe'
 $sha = (Get-FileHash $setup).Hash
-Set-Content "$setup.sha256" -Encoding ASCII -Value "$sha  EzDesk-setup.exe"
+Set-Content "$setup.sha256" -Encoding ASCII -Value "$sha  EzDesk.exe"
 Write-Host "Built $setup  ($([math]::Round((Get-Item $setup).Length / 1MB, 2)) MB)  SHA256 $sha"

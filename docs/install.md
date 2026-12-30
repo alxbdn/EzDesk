@@ -11,19 +11,17 @@ Microsoft signs the Store version, so Windows shows no warning. The app updates 
 
 EzDesk starts with Windows. To stop this, go to **Settings › Apps › Startup**.
 
-## Zip file
+## Installer
 
-1. [Download EzDesk.zip](https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.zip).
-2. Right-click the zip file and select **Properties**. Select **Unblock**, then select **OK**.
-3. Right-click the zip file and select **Extract All**. Select your **Documents** folder, then select **Extract**.
-4. Open the `EzDesk` folder and double-click **`EzDesk.exe`**.
-5. Right-click the tray icon and select **Start with Windows**.
+1. [Download EzDesk.exe](https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.exe) and open it.
+2. Select **Normal**, or select **Admin mode** to also move admin windows.
+3. Select the three recommended settings, then select **Install**.
 
-> **"Windows protected your PC"?** Select **More info**, then **Run anyway**. The exe has no code signature, so Windows does not recognize it. [GitHub Actions](../.github/workflows/release.yml) builds the zip from the code in this repository. Step 2 usually prevents the warning.
+> **"Windows protected your PC"?** Select **More info**, then **Run anyway**. The installer has no code signature, so Windows does not recognize it. [GitHub Actions](../.github/workflows/release.yml) builds it from the code in this repository.
 
-Keep the folder where you extracted it, because **Start with Windows** uses this location. If you move the folder, start `EzDesk.exe` once from the new location.
+To update, open the new `EzDesk.exe`. The installer keeps your choices and replaces an older zip installation.
 
-The zip also contains the VirtualDesktopAccessor DLLs for older Windows versions.
+The installer also includes the VirtualDesktopAccessor DLLs for older Windows versions.
 
 ## Find the tray icon
 
