@@ -22,6 +22,10 @@ pub const M_EXIT: usize = 8;
 
 pub const HELP_URL: &str = "https://github.com/alxbdn/ezdesk#readme";
 
+/// `installer/EzDesk.iss` sets this to 1.
+const SHOW_TRAY_ICON: &str = "ShowTrayIcon";
+const SHOW_TRAY_ICON_TRIES: i32 = 20;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Timer {
     Tray,
@@ -29,6 +33,7 @@ pub enum Timer {
     Welcome,
     CheckTray,
     Warm,
+    ShowTrayIcon,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +56,7 @@ pub trait Host {
     fn readd_tray(&mut self);
     fn taskbar_all_desktops(&self) -> bool;
     fn tray_icon_status(&self) -> TrayIconStatus;
+    fn show_tray_icon(&mut self, key: &str);
     fn first_run(&mut self) -> bool;
     fn remove_startup_shortcuts(&mut self) -> bool;
     fn startup_on(&self) -> bool;
@@ -124,6 +130,25 @@ impl<A: Adapter> AppController<A> {
         }
         host.set_timer(Timer::Tray, 100);
         host.set_timer(Timer::Warm, 5000);
+        if host.setting_get(SHOW_TRAY_ICON, 0) > 0 {
+            host.set_timer(Timer::ShowTrayIcon, 500);
+        }
+    }
+
+    /// The installer asked for the number near the clock. Windows 11 gives the icon its key a
+    /// moment after the icon first shows, so this tries again until the key is there.
+    pub fn show_tray_icon(&mut self, host: &mut impl Host) {
+        let tries = host.setting_get(SHOW_TRAY_ICON, 0);
+        let key = host.tray_icon_status().key;
+        if let Some(key) = &key {
+            host.show_tray_icon(key);
+        }
+        if key.is_some() || tries == 0 || tries >= SHOW_TRAY_ICON_TRIES {
+            host.setting_set(SHOW_TRAY_ICON, 0);
+            host.stop_timer(Timer::ShowTrayIcon);
+        } else {
+            host.setting_set(SHOW_TRAY_ICON, tries + 1);
+        }
     }
 
     pub fn tray_click(&mut self, host: &mut impl Host) {
@@ -349,6 +374,7 @@ mod tests {
         taskbar_all: bool,
         tray_shown: Option<bool>,
         tray_key: Option<String>,
+        shown_keys: Vec<String>,
         first_run: bool,
         had_shortcuts: bool,
         startup: bool,
@@ -375,6 +401,7 @@ mod tests {
                 taskbar_all: false,
                 tray_shown: Some(true),
                 tray_key: Some("k1".into()),
+                shown_keys: vec![],
                 first_run: false,
                 had_shortcuts: false,
                 startup: false,
@@ -404,6 +431,7 @@ mod tests {
         fn tray_icon_status(&self) -> TrayIconStatus {
             TrayIconStatus { shown: self.tray_shown, key: self.tray_key.clone() }
         }
+        fn show_tray_icon(&mut self, key: &str) { self.shown_keys.push(key.into()); }
         fn first_run(&mut self) -> bool {
             let v = self.first_run;
             self.first_run = false;
@@ -591,6 +619,41 @@ mod tests {
             (Timer::Tray, Some(100)),
             (Timer::Warm, Some(5000)),
         ]);
+    }
+
+    #[test]
+    fn installer_request_shows_the_tray_icon_once_windows_knows_it() {
+        let mut h = FakeHost::new();
+        let mut c = AppController::new(Desktops::new(FakeDesktops::new(2, 0)), env(26100, false, false), 1, 99, &h);
+        c.start(false, &mut h);
+        assert!(!h.timers.iter().any(|t| t.0 == Timer::ShowTrayIcon), "nothing asked: the icon stays as the user set it");
+
+        h.setting_set(SHOW_TRAY_ICON, 1);
+        h.tray_key = None;
+        c.start(false, &mut h);
+        assert_eq!(h.timers.last(), Some(&(Timer::ShowTrayIcon, Some(500))));
+        c.show_tray_icon(&mut h);
+        assert!(h.shown_keys.is_empty());
+        assert_ne!(h.setting_get(SHOW_TRAY_ICON, 0), 0, "not known yet: tries again");
+
+        h.tray_key = Some("k9".into());
+        c.show_tray_icon(&mut h);
+        assert_eq!(h.shown_keys, vec!["k9"]);
+        assert_eq!(h.setting_get(SHOW_TRAY_ICON, 0), 0, "done: the next start leaves the icon alone");
+        assert_eq!(h.timers.last(), Some(&(Timer::ShowTrayIcon, None)));
+    }
+
+    #[test]
+    fn installer_request_gives_up_when_windows_never_lists_the_icon() {
+        let mut h = FakeHost::new();
+        h.tray_key = None;
+        h.setting_set(SHOW_TRAY_ICON, 1);
+        let mut c = AppController::new(Desktops::new(FakeDesktops::new(2, 0)), env(19045, false, false), 1, 99, &h);
+        for _ in 0..SHOW_TRAY_ICON_TRIES {
+            c.show_tray_icon(&mut h);
+        }
+        assert_eq!(h.setting_get(SHOW_TRAY_ICON, 0), 0);
+        assert_eq!(h.timers.last(), Some(&(Timer::ShowTrayIcon, None)));
     }
 
     #[test]

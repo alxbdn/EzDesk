@@ -10,7 +10,7 @@ use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 use windows::Win32::System::Com::CLSIDFromString;
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER,
-    HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::WindowsProgramming::{GetPrivateProfileStringW, WritePrivateProfileStringW};
 use windows::Win32::UI::Shell::{
@@ -96,6 +96,13 @@ fn reg_set_string(sub: &str, name: &str, v: &str) {
     let (s, n, d) = (wide(sub), wide(name), wide(v));
     unsafe {
         let _ = RegSetKeyValueW(HKEY_CURRENT_USER, pcw(&s), pcw(&n), REG_SZ.0, Some(d.as_ptr() as *const _), (d.len() * 2) as u32);
+    }
+}
+
+fn reg_set_dword(sub: &str, name: &str, v: u32) {
+    let (s, n) = (wide(sub), wide(name));
+    unsafe {
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, pcw(&s), pcw(&n), REG_DWORD.0, Some(&v as *const u32 as *const _), 4);
     }
 }
 
@@ -264,6 +271,11 @@ fn tray_icon_key(uid: u32) -> Option<String> {
 /// That tray icon is shown on the taskbar (IsPromoted = 1), not under ^.
 pub fn tray_key_promoted(key: &str) -> bool {
     reg_dword(HKEY_CURRENT_USER, &format!(r"{NOTIFY_ICONS}\{key}"), "IsPromoted").unwrap_or(0) == 1
+}
+
+/// Shows that tray icon on the taskbar. Explorer applies this immediately.
+pub fn show_tray_icon(key: &str) {
+    reg_set_dword(&format!(r"{NOTIFY_ICONS}\{key}"), "IsPromoted", 1);
 }
 
 /// Splits a `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}\rest` known-folder path without panicking on

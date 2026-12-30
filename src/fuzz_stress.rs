@@ -97,6 +97,7 @@ impl Host for FuzzHost {
     fn readd_tray(&mut self) {}
     fn taskbar_all_desktops(&self) -> bool { self.taskbar_all }
     fn tray_icon_status(&self) -> TrayIconStatus { TrayIconStatus { shown: self.tray_shown, key: Some("k".into()) } }
+    fn show_tray_icon(&mut self, _: &str) { self.tray_shown = Some(true); }
     fn first_run(&mut self) -> bool { false }
     fn remove_startup_shortcuts(&mut self) -> bool { false }
     fn startup_on(&self) -> bool { self.startup }
