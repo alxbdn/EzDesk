@@ -28,8 +28,9 @@ DisableReadyPage=yes
 CloseApplications=no
 RestartIfNeededByRun=no
 WizardStyle=modern dynamic
-WizardSizePercent=100,125
+WizardSizePercent=100,115
 WizardSmallImageFile=..\brand\ezdesk-128.png
+WizardSmallImageFileDynamicDark=..\brand\ezdesk-128.png
 WizardImageFile=done-light.png
 WizardImageFileDynamicDark=done-dark.png
 SetupIconFile=..\brand\ezdesk.ico
@@ -161,7 +162,11 @@ begin
     Top := (WizardForm.MainPanel.Height - Height) div 2;
   end;
   WizardForm.PageNameLabel.Left := Edge + WizardForm.WizardSmallBitmapImage.Width + Gap;
+  WizardForm.PageNameLabel.Font.Size := 13;
+  WizardForm.PageNameLabel.Height := ScaleY(24);
+  WizardForm.PageNameLabel.Top := WizardForm.WizardSmallBitmapImage.Top - ScaleY(2);
   WizardForm.PageDescriptionLabel.Left := WizardForm.PageNameLabel.Left;
+  WizardForm.PageDescriptionLabel.Top := WizardForm.PageNameLabel.Top + ScaleY(26);
 end;
 
 procedure InitializeWizard;

@@ -6,7 +6,8 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'test-installer.ps1 changes Windows 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class Win { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); }
+public static class Win { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e); }
 '@
 [void][Win]::SetProcessDPIAware()
 $Setup = (Resolve-Path $Setup).Path
@@ -48,10 +49,10 @@ function Save-Wizard([string]$name) {
 }
 function Click([string]$name) {
     $c = Wait-For { Get-Control $name } "'$name'"
-    $p = $null
-    if ($c.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref]$p)) { $p.Toggle() }
-    elseif ($c.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() }
-    else { $c.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    [void][Win]::SetForegroundWindow([IntPtr](Get-Wizard).Current.NativeWindowHandle)
+    $r = $c.Current.BoundingRectangle
+    [void][Win]::SetCursorPos([int]($r.X + 12), [int]($r.Y + $r.Height / 2)); Start-Sleep -Milliseconds 150
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 300
 }
 function Test-InstallEnabled { (Get-Control 'Install').Current.IsEnabled }
