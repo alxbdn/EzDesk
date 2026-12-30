@@ -361,6 +361,5 @@ begin
   if IsAdminInstallMode then
     PowerShell(Format('-File "%s" -InstallDir "%s" -KeepFolder', [ExpandConstant('{app}\uninstall.ps1'), ExpandConstant('{app}')]), ExitCode)
   else
-    PowerShell(Format('-Command "Get-Process EzDesk -ErrorAction SilentlyContinue | Where-Object Path -eq ''%s'' | Stop-Process -Force; Start-Sleep -Milliseconds 800"',
-      [ExpandConstant('{app}\EzDesk.exe')]), ExitCode);
+    PowerShell(Format('-Command "Get-Process EzDesk -ErrorAction SilentlyContinue | Where-Object Path -eq ''%s'' | Stop-Process -Force; Start-Sleep -Milliseconds 800"', [ExpandConstant('{app}\EzDesk.exe')]), ExitCode);
 end;
