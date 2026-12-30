@@ -83,4 +83,4 @@ The modules:
 | Static checks | Workspace + `vendor/winvd` | `cargo clippy --all-targets -- -D warnings` |
 | Dynamic stress & fuzz | `src/fuzz_stress.rs` (state machines, UTF-8 parser, exhaustive `i16` wheel, pin-leak invariant, p95 tick latency) | `cargo test --release --locked -- --ignored stress_fuzz --nocapture` |
 | SCA, SAST & Dependabot | `.github/workflows/security.yml`, `.github/deny.toml`, `.github/dependabot.yml` | `cargo deny`, CodeQL (`rust`, `actions`), weekly Dependabot |
-| Release packaging & reports | `.github/workflows/release.yml`, `.github/workflows/release-reports.yml`, `.github/scripts/release-report.mjs` | Zip + MSIX + CycloneDX 1.5 SBOM + EzDesign Security & Stress PDF reports (`ezdesk-reports.zip`) |
+| Release packaging & reports | `.github/workflows/bump.yml`, `.github/workflows/release.yml`, `.github/workflows/release-reports.yml`, `.github/scripts/release-report.mjs` | Zip + MSIX + build provenance + CycloneDX 1.5 SBOM + EzDesign Security & Stress PDF reports (`ezdesk-reports.zip`). The files go in a draft release. The last job publishes it when all files are there |

@@ -29,15 +29,13 @@
   - Codex or GPT: `Co-Authored-By: Codex <noreply@openai.com>` (GitHub account `codex`).
   - Antigravity or Gemini: Google has no GitHub account for it, so add no trailer. `noreply@google.com` and `antigravity@google.com` belong to unrelated GitHub users. Name the agent in the PR body instead.
 - Keep these trailers in the squash commit message when you merge, and sign the PR body with your short model name alongside the human author.
-- Run the local checks before opening or updating a PR:
-  - `cargo test`
-  - `cargo clippy --all-targets -- -D warnings`
-  - `powershell -ExecutionPolicy Bypass -File .\.github\scripts\build-release.ps1 -Version 0.0.1` when changing packaging, icons, or bundled files.
+- Do not run builds, tests, or release dry runs on Alex's computer: GitHub Actions runs them. Push the branch, open the PR, and read the checks there.
+- When you change packaging, icons, or bundled files, run the **Release** workflow on the branch (`gh workflow run release.yml --ref <branch>`). On a branch, it builds everything and publishes nothing.
 
 ## Releases
 
-- Never start a release (tag push or release workflow) without Alex's go-ahead.
-- Add `docs/release-notes/vX.Y.Z.md` on `main` before releasing. The release workflow refuses a tag without it, and adds the install text from `.github/release-notes.md` under it.
+- Never start a release (**Bump & Release**, a tag push, or the **Release** workflow on a tag) without Alex's go-ahead.
+- Before the release, merge one PR that sets the version in `Cargo.toml` and `Cargo.lock` and adds `docs/release-notes/vX.Y.Z.md`. Then run **Bump & Release** (`gh workflow run bump.yml -f bump=patch|minor|major`). The workflow refuses a release without the notes or with a different version, and adds the install text from `.github/release-notes.md` under it.
 - Write user-facing English notes from the PRs merged since the last tag. Describe only what changed for the user, and check each fact against the PRs.
 - Layout: `## What's new in X.Y.Z`, then `### New`, `### Improvements`, `### Fixes`, `### Under the hood` as needed.
 - GitHub releases are immutable after publication: get the notes right before you push the tag.

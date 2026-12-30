@@ -1,20 +1,36 @@
 name: Release
 
-# Tags v*: build the zip and the Store MSIX, then publish them as a GitHub Release.
-# Run workflow (manual): the same build as a dry run, with nothing published.
+# Bump & Release starts this on a v* tag: test, build, make a draft release, attach the reports, publish.
+# On a branch (Run workflow): the same checks and build, with nothing published.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  security:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+
   build:
+    needs: security
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Check release notes
         if: github.ref_type == 'tag'
@@ -66,21 +82,56 @@ jobs:
         shell: powershell
         run: .\store\build-msix.ps1 -Version ($env:GITHUB_REF_NAME.TrimStart('v'))
 
-      - name: Publish release
+      - name: Attest build provenance
+        if: github.ref_type == 'tag'
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/EzDesk.zip
+            dist/EzDesk.msix
+
+      - name: Stage provenance
         if: github.ref_type == 'tag'
         shell: powershell
+        run: Copy-Item '${{ steps.attest.outputs.bundle-path }}' dist\EzDesk.intoto.jsonl
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-packages
+          path: |
+            dist/EzDesk.zip
+            dist/EzDesk.zip.sha256
+            dist/EzDesk.msix
+            dist/EzDesk.intoto.jsonl
+          if-no-files-found: error
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packages
+          path: packages
+
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
-          # What's new in this version, then the install text that every release shares.
-          $body = (Get-Content "docs\release-notes\$env:GITHUB_REF_NAME.md" -Raw) + "`n" + (Get-Content .github\release-notes.md -Raw)
-          [IO.File]::WriteAllText("$PWD\dist\release-body.md", $body, (New-Object Text.UTF8Encoding $false))
-          gh release create $env:GITHUB_REF_NAME dist\EzDesk.zip dist\EzDesk.zip.sha256 dist\EzDesk.msix `
-            --title "EzDesk $env:GITHUB_REF_NAME" --notes-file dist\release-body.md
+          { cat "docs/release-notes/$TAG.md"; echo; cat .github/release-notes.md; } > release-body.md
+          gh release create "$TAG" --draft --verify-tag --title "EzDesk $TAG" --notes-file release-body.md \
+            packages/EzDesk.zip packages/EzDesk.zip.sha256 packages/EzDesk.msix packages/EzDesk.intoto.jsonl
 
   reports:
     if: github.ref_type == 'tag'
-    needs: [build]
+    needs: draft
     uses: ./.github/workflows/release-reports.yml
     with:
       tag: ${{ github.ref_name }}
@@ -88,3 +139,22 @@ jobs:
       contents: write
       security-events: read
       actions: read
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [draft, reports]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check the files and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name' | tee assets.txt
+          for f in EzDesk.zip EzDesk.zip.sha256 EzDesk.msix EzDesk.intoto.jsonl ezdesk-reports.zip; do
+            grep -qxF "$f" assets.txt || { echo "::error::$f is missing from the draft release"; exit 1; }
+          done
+          gh release edit "$TAG" --draft=false

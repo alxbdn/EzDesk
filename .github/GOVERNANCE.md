@@ -19,7 +19,7 @@ EzDesk is a small open-source project. Its author maintains it. This file explai
 
 ## Releases
 
-The maintainer publishes releases through GitHub Actions. CI builds the release zips and Microsoft Store packages from the repository, with SHA-256-verified fallback DLLs. CI publishes them only after the unit tests and packaging checks pass.
+The maintainer publishes releases through GitHub Actions. CI builds the release zips and Microsoft Store packages from the repository, with SHA-256-verified fallback DLLs. The **Bump & Release** workflow makes the version tag and starts the build. CI puts the files and the reports in a draft release. CI publishes the draft only after the security checks, the unit tests, and the packaging checks pass.
 
 ## Changing this document
 
