@@ -1,4 +1,4 @@
-# Clicks through EzDesk-setup.exe on a throwaway Windows (a GitHub Actions runner) and checks what it leaves:
+# Clicks through EzDesk.exe on a throwaway Windows (a GitHub Actions runner) and checks what it leaves:
 # normal mode, then admin mode over it, then uninstall. Saves pictures of each page in light and dark.
 param([Parameter(Mandatory)] [string]$Setup, [string]$Shots = 'dist\installer-shots')
 $ErrorActionPreference = 'Stop'

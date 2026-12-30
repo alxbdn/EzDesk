@@ -37,7 +37,7 @@ SetupIconFile=..\brand\ezdesk.ico
 UninstallDisplayIcon={app}\EzDesk.exe
 UninstallDisplayName=EzDesk
 Uninstallable=not NeedsElevatedCopy
-OutputBaseFilename=EzDesk-setup
+OutputBaseFilename=EzDesk
 Compression=lzma2
 SolidCompression=yes
 
@@ -364,8 +364,8 @@ begin
   end;
   LogFile := ExpandConstant('{tmp}\install.log');
   ExitCode := 1;
-  PowerShell(Format('-File "%s" -InstallDir "%s" -User "%s" -Log "%s"', [ExpandConstant('{tmp}\EzDesk\admin\install.ps1'),
-    ExpandConstant('{app}'), ExpandConstant('{param:taskuser|{%USERDOMAIN}\{username}}'), LogFile]), ExitCode);
+  PowerShell(Format('-File "%s" -InstallDir "%s" -User "%s" -Log "%s" -InstallerExe "%s"', [ExpandConstant('{tmp}\EzDesk\admin\install.ps1'),
+    ExpandConstant('{app}'), ExpandConstant('{param:taskuser|{%USERDOMAIN}\{username}}'), LogFile, ExpandConstant('{srcexe}')]), ExitCode);
   AdminFailed := ExitCode <> 0;
   LoadStringFromFile(LogFile, Output);
   Log(String(Output));

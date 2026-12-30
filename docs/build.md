@@ -12,7 +12,7 @@ The script does these steps:
 1. It builds `EzDesk.exe`.
 2. It downloads pinned versions of VirtualDesktopAccessor and checks their SHA256.
 3. It downloads a pinned version of Inno Setup and checks its SHA256.
-4. It writes `dist\EzDesk-setup.exe`.
+4. It writes `dist\EzDesk.exe`.
 
 The **Bump & Release** workflow makes a `v*` tag. GitHub Actions then runs the same build and publishes the release. To test the build without a release, run the **Release** workflow on a branch.
 

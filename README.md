@@ -9,7 +9,7 @@ EzDesk stays on your computer. No account, no network, no telemetry.
 
 <a href="https://www.buymeacoffee.com/alxbdn"><img src=".github/readme/coffee.svg" width="56" alt="Buy me a coffee"></a>&emsp;&emsp;
 <a href="https://apps.microsoft.com/detail/9MV9P36W441C"><img src=".github/readme/windows.svg" width="56" alt="Get EzDesk from the Microsoft Store"></a>&nbsp;&nbsp;
-<a href="https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.zip"><img src=".github/readme/zip.svg" width="56" alt="Download the EzDesk zip file, with admin mode"></a>
+<a href="https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.exe"><img src=".github/readme/download.svg" width="56" alt="Download the EzDesk installer, with admin mode"></a>
 
 <br>
 
@@ -46,16 +46,16 @@ EzDesk operates on Windows 11 and Windows 10.
 
 Get EzDesk from the [Microsoft Store](https://apps.microsoft.com/detail/9MV9P36W441C). Microsoft signs this version, and it updates automatically.
 
-Or download [EzDesk.zip](https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.zip), and read the [installation guide](docs/install.md#zip-file).
+Or download [EzDesk.exe](https://github.com/alxbdn/ezdesk/releases/latest/download/EzDesk.exe), and read the [installation guide](docs/install.md#installer).
 
 If you do not see the number near the clock, click the **^** arrow. Then drag the icon to the taskbar.
 
-To use EzDesk with Task Manager and installers, install [admin mode](docs/admin-mode.md). It is in the zip file.
+To use EzDesk with Task Manager and installers, select **Admin mode** in the [installer](docs/admin-mode.md).
 
 ## Privacy and size
 
 - EzDesk does not use the network, and it does not read the keyboard.
-- EzDesk is one exe in a 0.4 MB zip file.
+- The installer is a single 2.6 MB exe.
 - At rest, EzDesk uses less than 1 % of the CPU and less than 60 MB of memory. The CI checks these limits.
 
 [Privacy policy](PRIVACY.md) · [Security policy](.github/SECURITY.md)

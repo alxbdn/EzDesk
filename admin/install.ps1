@@ -6,9 +6,10 @@
 # Safe to run again: it updates an existing install in place, and replaces a pre-rename
 # "Desktop Switcher" install (its task, folder and startup shortcut).
 param(
-    [string]$InstallDir = "$env:ProgramFiles\EzDesk",
-    [string]$User       = "$env:USERDOMAIN\$env:USERNAME",   # captured before elevation, so the task is yours
-    [string]$Log        = ""
+    [string]$InstallDir   = "$env:ProgramFiles\EzDesk",
+    [string]$User         = "$env:USERDOMAIN\$env:USERNAME",   # captured before elevation, so the task is yours
+    [string]$Log          = "",
+    [string]$InstallerExe = ""                                 # skip the running installer exe when it shares the name EzDesk.exe
 )
 $ErrorActionPreference = 'Stop'
 
@@ -55,8 +56,12 @@ try {
     foreach ($t in $TaskName, $OldTaskName) {
         if (Get-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $t }
     }
+    $skipExe = if ($InstallerExe) { [IO.Path]::GetFullPath($InstallerExe) } else { '' }
     Get-CimInstance Win32_Process -Filter "Name='EzDesk.exe' OR Name='DesktopSwitcher.exe' OR Name='AutoHotkey64.exe'" |
-        Where-Object { $_.Name -ne 'AutoHotkey64.exe' -or $_.CommandLine -like '*EzDesk.ahk*' -or $_.CommandLine -like '*DesktopSwitcher.ahk*' } |
+        Where-Object {
+            (-not $skipExe -or ($_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath) -ne $skipExe)) -and
+            ($_.Name -ne 'AutoHotkey64.exe' -or $_.CommandLine -like '*EzDesk.ahk*' -or $_.CommandLine -like '*DesktopSwitcher.ahk*')
+        } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Milliseconds 800
 
