@@ -24,4 +24,4 @@ Select **More info**, then **Run anyway**. `EzDesk.exe` has no code signature. G
 
 ### Admin mode
 
-Admin mode lets EzDesk work with windows that run as administrator. The `admin\` folder in the zip file contains it. The [README](https://github.com/alxbdn/ezdesk#power-users-admin-mode) gives the steps.
+Admin mode lets EzDesk work with windows that run as administrator. The `admin\` folder in the zip file contains it. The [admin mode guide](https://github.com/alxbdn/ezdesk/blob/main/docs/admin-mode.md) gives the steps.
