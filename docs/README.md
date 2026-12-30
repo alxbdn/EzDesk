@@ -2,6 +2,7 @@
 
 ## Use EzDesk
 
+- [Install](install.md): the Microsoft Store, the zip file, and the tray icon.
 - [How it works](how-it-works.md): all gestures, the tray menu, and the taskbar setting.
 - [Admin mode](admin-mode.md): use EzDesk with admin windows.
 - [Uninstall](uninstall.md)
@@ -18,3 +19,5 @@
 - [Security](../.github/SECURITY.md)
 - [Roadmap](../.github/ROADMAP.md)
 - [Governance](../.github/GOVERNANCE.md)
+- [Code of conduct](../.github/CODE_OF_CONDUCT.md)
+- [Third-party notices](../THIRD-PARTY-NOTICES.md)
