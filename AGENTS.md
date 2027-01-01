@@ -14,6 +14,7 @@
 ## UI
 
 - Follow the `ez-design` skill for icons, branding, and visual assets where applicable.
+- Before you code a UI change, show Alex mockups of it in light and dark, every time.
 - For a new interaction (drag, edge drop, tray behavior), agree on a mockup or a two-line spec before coding it.
 
 ## Workflow
